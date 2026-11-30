@@ -3,7 +3,7 @@ title: 'CUST-02 — Hardening e integração downstream'
 type: feature
 ticket: '2'
 created: '2026-11-30'
-status: built
+status: done
 baseline_revision: '010827ae2b33376a65fa48899634572191c5c697'
 route: full
 route_source: pinned
