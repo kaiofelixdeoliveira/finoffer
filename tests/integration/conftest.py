@@ -42,6 +42,7 @@ async def pg_session(pg_engine) -> AsyncGenerator[AsyncSession, None]:
 @pytest_asyncio.fixture(scope="function")
 async def _db_override(pg_session: AsyncSession) -> AsyncGenerator[None, None]:
     """Install the DB session override once; both clients share it."""
+
     async def override_db() -> AsyncGenerator[AsyncSession, None]:
         yield pg_session
 
