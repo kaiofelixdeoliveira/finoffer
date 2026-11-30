@@ -7,7 +7,8 @@ Fictional financial-offers platform — practical lab for distributed systems, A
 
 ## Policy
 
-- Never commit directly to `main`; PRs only, CI must pass before merge. Follow Conventional Commits.
+- Never commit directly to `main`, `homolog`, or `stable`; PRs only via `develop`, CI must pass before merge. Follow Conventional Commits.
+- **Every architectural decision must have an accepted ADR or RFC before implementation.** Technology choices, new libraries, cross-module contracts, CI/CD changes, and schema changes with multi-module impact require an ADR. New cross-module features, public API contract changes, and new external service integrations require an RFC. PRs implementing decisions without a registered ADR/RFC are reverted regardless of CI status. See ADR-011.
 - Never modify `_bmad/`, applied migrations under `alembic/versions/`, or accepted ADRs without explicit task authorization.
 - Never run `terraform apply` or create AWS resources without explicit approval from the project owner.
 - No concrete LLM provider implementation until the technical evaluation is complete and an ADR is registered. Use only the `LLMProvider` interface (`src/finoffer/modules/ai_assistant/providers/base.py`). Mocks, interface extensions, and TODOs are allowed when requested. Claude Haiku is the reference model for comparison; the provider decision process is recorded in ADR-009.

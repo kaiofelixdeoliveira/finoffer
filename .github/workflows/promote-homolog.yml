@@ -1,0 +1,64 @@
+name: Promote to Homolog
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "SHA or branch to promote (default: HEAD of develop)"
+        required: false
+
+concurrency:
+  group: promote-homolog
+  cancel-in-progress: false
+
+jobs:
+  gate-check:
+    name: Verify CI passed on develop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+      - name: Check last CI status on develop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHA="${{ github.event.inputs.sha || github.sha }}"
+          STATUS=$(gh api "repos/${{ github.repository }}/commits/$SHA/check-runs" \
+            --jq '[.check_runs[] | select(.name == "CI Passed")] | .[0].conclusion' 2>/dev/null || echo "unknown")
+          echo "CI Passed status: $STATUS"
+          if [[ "$STATUS" != "success" ]]; then
+            echo "CI Passed gate not green on develop — aborting promotion"
+            echo "Run CI on develop first or trigger manually with a passing SHA"
+            exit 1
+          fi
+
+  promote:
+    name: Merge develop → homolog
+    runs-on: ubuntu-latest
+    needs: gate-check
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+      - name: Merge develop into homolog
+        run: |
+          git fetch origin
+          git checkout homolog
+          git merge --no-ff origin/develop \
+            -m "chore(homolog): promote develop $(git rev-parse --short origin/develop) [skip ci]"
+          git push origin homolog
+      - name: Summary
+        run: |
+          echo "### Promoted to homolog" >> "$GITHUB_STEP_SUMMARY"
+          echo "develop SHA: $(git rev-parse --short origin/develop)" >> "$GITHUB_STEP_SUMMARY"
+          echo "homolog SHA: $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
