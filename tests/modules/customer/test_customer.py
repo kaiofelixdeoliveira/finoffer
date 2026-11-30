@@ -180,3 +180,79 @@ async def test_list_customers_empty_tenant(client: AsyncClient) -> None:
     data = response.json()
     assert data["items"] == []
     assert data["total"] == 0
+
+
+# ── Edge cases — score boundaries ─────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_create_customer_score_zero_accepted(client: AsyncClient) -> None:
+    response = await client.post("/v1/customers", json={**VALID_PAYLOAD, "score_credito": 0})
+    assert response.status_code == 201
+    assert response.json()["score_credito"] == 0
+
+
+@pytest.mark.asyncio
+async def test_create_customer_score_max_accepted(client: AsyncClient) -> None:
+    response = await client.post("/v1/customers", json={**VALID_PAYLOAD, "score_credito": 1000})
+    assert response.status_code == 201
+    assert response.json()["score_credito"] == 1000
+
+
+@pytest.mark.asyncio
+async def test_create_customer_score_negative_returns_422(client: AsyncClient) -> None:
+    response = await client.post("/v1/customers", json={**VALID_PAYLOAD, "score_credito": -1})
+    assert response.status_code == 422
+    body = response.json()
+    assert any("score_credito" in str(e.get("loc", "")) for e in body.get("detail", []))
+
+
+@pytest.mark.asyncio
+async def test_create_customer_score_over_max_returns_422(client: AsyncClient) -> None:
+    response = await client.post("/v1/customers", json={**VALID_PAYLOAD, "score_credito": 1001})
+    assert response.status_code == 422
+    body = response.json()
+    assert any("score_credito" in str(e.get("loc", "")) for e in body.get("detail", []))
+
+
+# ── Edge cases — historico_produtos vazio ─────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_create_customer_empty_historico_persists(client: AsyncClient) -> None:
+    response = await client.post("/v1/customers", json={**VALID_PAYLOAD, "historico_produtos": []})
+    assert response.status_code == 201
+    created_id = response.json()["id"]
+
+    get_resp = await client.get(f"/v1/customers/{created_id}")
+    assert get_resp.status_code == 200
+    assert get_resp.json()["historico_produtos"] == []
+
+
+# ── Edge cases — paginação exata ──────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_pagination_exact_page_size(client: AsyncClient) -> None:
+    n = 3
+    for i in range(n):
+        await client.post("/v1/customers", json={**VALID_PAYLOAD, "nome": f"Cliente {i}"})
+
+    response = await client.get(f"/v1/customers?page=1&page_size={n}")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == n
+    assert len(data["items"]) == n
+
+
+@pytest.mark.asyncio
+async def test_pagination_second_page_empty(client: AsyncClient) -> None:
+    n = 3
+    for i in range(n):
+        await client.post("/v1/customers", json={**VALID_PAYLOAD, "nome": f"Cliente {i}"})
+
+    response = await client.get(f"/v1/customers?page=2&page_size={n}")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == n
+    assert data["items"] == []
