@@ -1,7 +1,8 @@
 # RFC-001 — Critérios e Processo de Extração de Módulos para Microsserviços
 
-**Status:** Em revisão  
+**Status:** Aprovada  
 **Data:** 2026-11-30  
+**Aprovação:** 2026-11-30  
 **Autor:** FinOffer Engineering
 
 ---
@@ -28,21 +29,28 @@ Atingir um critério de extração **permite propor uma RFC de extração**, mas
 
 ### Critérios de Extração
 
-Uma extração somente pode ser proposta via RFC quando pelo menos um dos critérios abaixo for demonstrado com evidência concreta:
+A extração de um módulo para microsserviço poderá ser proposta quando pelo menos um dos critérios abaixo for demonstrado por evidências:
 
-| Critério | Evidência Necessária |
-|---|---|
-| Escalabilidade independente | Módulo tem carga de CPU/memória/IO significativamente diferente e precisa escalar separadamente — comprovado por métricas de observabilidade |
-| Ownership de dados | Módulo tem dados que não devem ser acessados diretamente por outros módulos (apenas via API/evento); acoplamento atual documentado |
-| Isolamento operacional | Falha no módulo impacta o resto do sistema de forma inaceitável; incidentes documentados ou análise de blast radius |
-| Deploy independente | Módulo tem ciclo de release diferente por equipe ou cadência; conflitos de deploy documentados |
-| Limite de domínio claro | Módulo possui linguagem ubíqua, contratos e times distintos; mapeamento de domínio documentado |
-| Requisito de confiabilidade | Módulo tem SLA diferenciado que justifica isolamento; requisito formal registrado |
-| Gargalo comprovado | Módulo é gargalo mensurável do sistema com evidência de profiling ou traces |
-| Custo operacional | Módulo tem perfil de custo (ex: inferência de LLM, processamento intensivo) que justifica escala e billing independentes |
-| Acoplamento excessivo | Acoplamento do módulo com outros cria dívida técnica que impede evolução independente; análise de dependências documentada |
+- **Escalabilidade independente** — módulo tem carga de CPU/memória/IO significativamente diferente e precisa escalar separadamente.
+- **Ownership de dados** — módulo tem dados que não devem ser acessados diretamente por outros módulos (apenas via API/evento); acoplamento atual documentado.
+- **Isolamento operacional** — falha no módulo impacta o resto do sistema de forma inaceitável; incidentes documentados ou análise de blast radius.
+- **Deploy independente** — módulo tem ciclo de release diferente por equipe ou cadência; conflitos de deploy documentados.
+- **Limite de domínio claro** — módulo possui linguagem ubíqua, contratos e times distintos; mapeamento de domínio documentado.
+- **Requisito diferenciado de confiabilidade** — módulo tem SLA diferenciado que justifica isolamento; requisito formal registrado.
+- **Gargalo de desempenho comprovado** — módulo é gargalo mensurável do sistema com evidência de profiling ou traces.
+- **Benefício econômico ou operacional mensurável** — módulo tem perfil de custo (ex: inferência de LLM, processamento intensivo) que justifica escala e billing independentes.
 
-A RFC de extração deve demonstrar que o **benefício líquido** da extração — considerando ganhos de escala, isolamento ou velocidade de desenvolvimento — supera o custo de operar um serviço distribuído adicional.
+A presença de um ou mais critérios permite iniciar uma RFC de extração, mas não implica aprovação automática.
+
+Toda proposta deverá demonstrar:
+
+1. O problema arquitetural ou operacional atual.
+2. As evidências que justificam a extração.
+3. Os benefícios esperados.
+4. Os custos e a complexidade introduzidos.
+5. As alternativas consideradas, incluindo manter o módulo no monólito.
+
+A decisão deverá considerar o **benefício líquido** da extração, e não apenas a possibilidade técnica de separar o módulo.
 
 ### Custos da Distribuição
 
@@ -62,21 +70,37 @@ Toda proposta de extração deve reconhecer os custos introduzidos:
 3. **Análise de custo-benefício** — comparação explícita entre manter no monólito e extrair
 4. **Contratos de API e eventos** — definição dos contratos públicos do novo serviço
 5. **Ownership de dados** — estratégia de migração de dados e isolamento de schema
-6. **Estratégia de migração** — Strangler Fig é a abordagem recomendada quando aplicável; outros padrões são aceitos com justificativa
+6. **Estratégia de migração** — definida na RFC de extração do módulo (ver seção abaixo)
 7. **Plano de rollback** — como reverter caso a extração cause regressão
 8. **Migração gradual** — feature flag ou roteamento progressivo de tráfego
 9. **Testes de contrato** — validação da compatibilidade entre serviços antes do corte
 10. **Descomissionamento** — remoção do módulo original após estabilização do novo serviço
 
-#### Sobre Shadow Mode
+### Estratégia de Migração e Rollback
 
-Shadow mode é adequado para operações de **leitura e comparação de resultados** — o serviço novo recebe o mesmo tráfego de leitura que o original e os resultados são comparados sem efeito no estado do sistema.
+A extração deverá ocorrer de forma incremental, sempre que tecnicamente viável.
 
-Shadow mode **não é apropriado** para operações com efeitos colaterais, como criação de propostas, publicação de eventos SQS ou alterações de estado persistente. Duplicar essas operações pode gerar inconsistências de dados, cobranças duplicadas ou violações de idempotência.
+A estratégia poderá utilizar:
 
-#### Sobre Strangler Fig
+- **Strangler Fig** — recomendado para módulos com tráfego ativo onde o corte abrupto é arriscado; não obrigatório em todos os casos.
+- Proxy ou camada de roteamento.
+- Feature flags.
+- Shadow mode para operações compatíveis.
+- Migração gradual de tráfego.
+- Testes de contrato.
+- Monitoramento antes e depois da extração.
 
-Strangler Fig é a estratégia recomendada para extrações onde o módulo tem tráfego ativo e o corte abrupto é arriscado. Não é obrigatório em todos os casos — extrações de módulos sem tráfego de produção ou com contratos bem definidos podem usar abordagens mais diretas.
+**Shadow mode:** adequado para operações de leitura e comparação de resultados. Não será permitido duplicar operações com efeitos colaterais, como criação de propostas, publicação de eventos SQS ou alterações de estado persistente — duplicar essas operações pode gerar inconsistências de dados, cobranças duplicadas ou violações de idempotência.
+
+O plano de rollback deverá considerar:
+
+- Compatibilidade de API e eventos.
+- Compatibilidade dos dados.
+- Possibilidade de retorno ao módulo original.
+- Tratamento de mensagens pendentes.
+- Consistência do estado durante a reversão.
+
+A estratégia específica de migração deverá ser definida na RFC de extração de cada módulo.
 
 ## Candidato Futuro: AI Assistant
 
@@ -109,7 +133,7 @@ Nenhuma decisão de extração do `ai_assistant` está tomada. Se e quando for p
 
 ## Impactos
 
-- Aumenta complexidade operacional (mais serviços, mais pipelines)
+- Aumenta complexidade operacional (mais serviços, mais pipelines) quando uma extração ocorre
 - Adiciona latência de rede entre serviços extraídos
 - Requer gestão de versão de contratos
 - Permite escala e deploy independentes quando necessário
@@ -137,9 +161,18 @@ Nenhuma extração planejada para o MVP. Esta RFC define os critérios e o proce
 
 ## Recomendação
 
-Aprovar os critérios e o processo desta RFC como política oficial do FinOffer. Nenhuma extração deve ocorrer sem evidência de pelo menos um critério e análise de custo-benefício documentada.
+Aprovar os critérios e o processo definidos nesta RFC como política arquitetural do FinOffer.
+
+Nenhuma extração de módulo para microsserviço deverá ocorrer no MVP.
+
+A extração futura deverá ser proposta por RFC específica, contendo evidências, análise de custo-benefício, contratos, ownership de dados, estratégia de migração e rollback.
+
+A manutenção do monólito modular continuará sendo uma alternativa válida, desde que os módulos permaneçam bem delimitados e atendam aos requisitos funcionais e não funcionais.
+
+O AI Assistant poderá ser considerado um candidato futuro à extração, mas sua separação não está aprovada nem planejada nesta RFC.
 
 ## Referências
 
 - [ADR-001](../adr/ADR-001-monolito-modular.md)
+- [ADR-008](../adr/ADR-008-politica-extracao-modulos.md)
 - [ARCHITECTURE.md](../ARCHITECTURE.md) — Seção 1

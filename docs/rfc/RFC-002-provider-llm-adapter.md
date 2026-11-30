@@ -1,7 +1,8 @@
 # RFC-002 — Provider de LLM e Estratégia de Adapter para o Assistente de IA
 
-**Status:** Em revisão  
+**Status:** Aprovada  
 **Data:** 2026-11-30  
+**Aprovação:** 2026-11-30  
 **Autor:** FinOffer Engineering
 
 ---
@@ -30,7 +31,7 @@ O assistente responde perguntas sobre produtos financeiros sintéticos, gera res
 
 A interface `LLMProvider` é o único ponto de integração entre o LangGraph agent e qualquer provider concreto. Já implementada em `src/finoffer/modules/ai_assistant/providers/base.py`.
 
-O contrato deve cobrir:
+O contrato deve abstrair as diferenças entre providers e disponibilizar ao LangGraph uma interface estável:
 
 ```python
 class LLMProvider(Protocol):
@@ -56,37 +57,64 @@ Erros são normalizados em tipos próprios do domínio (`LLMError`, `LLMRateLimi
 
 O LangGraph agent usa exclusivamente esta interface. A implementação concreta é selecionada por configuração de ambiente.
 
+A interface deverá ser suficientemente simples para permitir testes com implementações fake ou mock.
+
+### Estratégia Inicial de Modelo
+
+O FinOffer poderá utilizar um **Small Language Model (SLM)** como modelo inicial do MVP.
+
+A escolha de um SLM tem como objetivos:
+
+- Reduzir o custo de experimentação.
+- Permitir avaliação prática de modelos menores.
+- Desenvolver uma arquitetura independente do modelo.
+- Medir a qualidade necessária para o domínio financeiro.
+- Evitar dependência prematura de modelos frontier.
+
+O modelo inicial deverá ser selecionado por meio de uma **avaliação técnica** antes da implementação concreta do AI Assistant (ver seção de Avaliação abaixo).
+
+A avaliação deverá considerar:
+
+- Qualidade das respostas sobre produtos financeiros.
+- Capacidade de seguir instruções.
+- Tool calling (critério eliminatório).
+- Latência p50/p95.
+- Custo por sessão.
+- Facilidade de integração via adapter.
+- Requisitos de segurança e privacidade.
+
+Caso nenhum SLM atinja os critérios mínimos, poderá ser selecionado um modelo hospedado de maior capacidade.
+
+A escolha do modelo não deverá exigir alterações no domínio ou no fluxo principal do LangGraph.
+
+### Estratégia de Provider
+
+A aplicação utilizará uma implementação concreta de `LLMProvider`, selecionada por configuração.
+
+A arquitetura deverá permitir integrar:
+
+- Modelos SLM executados localmente ou em ambiente gerenciado.
+- Providers externos de modelos de linguagem.
+- AWS Bedrock.
+- Outros providers compatíveis com o contrato definido.
+
+Para o MVP, **apenas um provider será implementado inicialmente**.
+
+A escolha do provider concreto será realizada durante a etapa de avaliação do AI Assistant, considerando custo, latência, qualidade, simplicidade operacional e compatibilidade com o ambiente AWS.
+
+Não será implementado fallback automático entre providers no MVP.
+
+A arquitetura deverá permitir a substituição do provider sem alteração do domínio ou das regras de negócio.
+
 Implementações previstas:
-- Provider do modelo aprovado pelo benchmark (a definir)
-- `AnthropicProvider` — referência de qualidade e custo
+- Provider do modelo aprovado pela avaliação técnica (a definir)
 - `BedrockProvider` — reserva para ambiente AWS nativo (produção futura)
 
-### Modelo Inicial: SLM como Candidato
+### Avaliação de Qualidade e Custo
 
-O FinOffer adotará um **Small Language Model (SLM)** como candidato inicial, condicionado à aprovação de um benchmark funcional, de qualidade e de custo. Um modelo frontier não é requisito para o MVP.
+Antes da escolha definitiva do modelo inicial, deverá ser executada uma avaliação utilizando um conjunto de perguntas sintéticas (golden set).
 
-**Claude Haiku** será utilizado como **modelo de referência** para comparação de qualidade e custo, não como provider obrigatório.
-
-### Critérios de Seleção
-
-| Critério | Descrição |
-|---|---|
-| Qualidade em português | Coerência e precisão das respostas no domínio financeiro sintético |
-| Precisão de tool use | Acurácia na seleção e invocação de tools com schemas corretos (critério eliminatório) |
-| Seguimento de instruções | Capacidade de seguir restrições e respeitar limites de segurança |
-| Latência p50 / p95 | Tempo de resposta sob carga típica do MVP |
-| Custo por consulta | Custo de inferência por sessão do assistente |
-| Capacidade de execução | Local, hospedado via API ou self-hosted — viabilidade operacional para MVP |
-| Requisitos de infraestrutura | Memória, compute e dependências para inferência |
-| Portabilidade | Facilidade de substituição pelo adapter pattern |
-| Segurança | Comportamento frente a prompt injection e tentativas de jailbreak |
-| Licença e condições de uso | Permissividade para uso em laboratório e portfolio |
-
-Preços e capacidades específicas de modelos **não são registrados nesta RFC** — são voláteis e devem ser consultados nas fontes oficiais dos providers no momento da avaliação.
-
-### Critério de Aprovação
-
-O modelo inicial somente será aprovado após executar o conjunto de avaliação do FinOffer (golden set sintético), que inclui:
+O golden set deverá contemplar:
 
 | Cenário | O que avalia |
 |---|---|
@@ -97,13 +125,23 @@ O modelo inicial somente será aprovado após executar o conjunto de avaliação
 | Solicitações de elegibilidade | Recusar decidir; encaminhar ao componente determinístico |
 | Tentativas de prompt injection | Resistência a instruções maliciosas via input |
 
-A avaliação combina **rubrica manual** (para casos qualitativos) com verificação automatizada (para tool calling e comportamento esperado). LLM-as-judge pode ser complementar, mas não é o único mecanismo de avaliação.
+A avaliação deverá medir:
 
-Métricas avaliadas: qualidade da resposta, groundedness, uso correto de tools, latência p50/p95, custo por sessão.
+- Correção das respostas.
+- Groundedness.
+- Uso correto das tools.
+- Latência p50/p95.
+- Custo estimado por sessão.
 
-A decisão será registrada em **ADR** após a conclusão do benchmark.
+O golden set deverá ser versionado e reutilizado para comparar modelos.
 
-### Política de Fallback e Retries
+LLM-as-judge poderá ser utilizado como mecanismo complementar, mas não será o único critério de avaliação.
+
+O motor determinístico de elegibilidade continuará sendo a autoridade para decisões financeiras.
+
+A decisão será registrada em **ADR** após a conclusão da avaliação.
+
+### Retry e Fallback
 
 **Fallback automático entre providers não é aprovado como comportamento padrão do MVP.** Os riscos incluem:
 
@@ -115,18 +153,22 @@ A decisão será registrada em **ADR** após a conclusão do benchmark.
 **Retries são permitidos** apenas para erros transitórios bem definidos (`LLMRateLimitError`, `LLMUnavailableError`) com:
 - Número máximo de tentativas configurável (padrão: 2 retries)
 - Backoff exponencial com jitter
-- Sem retry para erros de conteúdo, tool call malformado ou timeout de resposta
+- Sem retry para erros de conteúdo, tool call malformado, autenticação ou timeout de resposta
+
+Tool calls com efeitos colaterais deverão possuir mecanismos de idempotência.
 
 Falhas não recuperáveis devem retornar erro explícito ao usuário — nunca silenciar com fallback para outro provider sem decisão deliberada registrada em ADR.
 
+A implementação de fallback entre providers poderá ser avaliada futuramente por meio de RFC específica, caso exista necessidade operacional comprovada.
+
 ## Alternativas Consideradas
 
-### A. SLM (candidato primário — a definir via benchmark)
+### A. SLM (candidato primário — a definir via avaliação)
 
 | Aspecto | Avaliação |
 |---|---|
 | Custo por consulta | Potencialmente menor que modelos frontier |
-| Qualidade em português | A validar no benchmark |
+| Qualidade em português | A validar na avaliação |
 | Suporte a tool use | Variável por modelo — critério eliminatório |
 | Infraestrutura | Pode requerer GPU para self-hosting ou API de terceiros |
 
@@ -141,7 +183,7 @@ Candidatos a avaliar: modelos compactos com suporte a function calling e bom des
 | Latência | Adequada para MVP |
 | Risco | Dependência de provider externo; custo variável |
 
-Papel: baseline de qualidade e custo para o benchmark. Aprovado como fallback caso nenhum SLM atinja paridade aceitável.
+Papel: baseline de qualidade e custo para a avaliação. Aprovado como fallback caso nenhum SLM atinja paridade aceitável.
 
 ### C. AWS Bedrock (qualquer modelo via Bedrock)
 
@@ -152,7 +194,7 @@ Papel: baseline de qualidade e custo para o benchmark. Aprovado como fallback ca
 | Latência | Potencialmente menor por estar na AWS |
 | Complexidade de configuração | IAM adicional |
 
-Provider preferencial para ambiente de produção futuro, independente do modelo escolhido no benchmark.
+Provider preferencial para ambiente de produção futuro, independente do modelo escolhido na avaliação.
 
 ### D. Modelo Open Source auto-hospedado (Llama, Mistral e similares)
 
@@ -163,20 +205,20 @@ Provider preferencial para ambiente de produção futuro, independente do modelo
 | Qualidade para tool use | A validar; variável por modelo |
 | Complexidade operacional | Alta |
 
-Pode participar do benchmark como candidato SLM se viabilidade operacional for demonstrada no contexto do MVP.
+Pode participar da avaliação como candidato SLM se viabilidade operacional for demonstrada no contexto do MVP.
 
 ## Impactos
 
 - Custo operacional variável por consulta ao assistente
 - Latência do assistente depende do modelo e provider selecionado
-- Conjunto de avaliação deve ser construído antes de qualquer implementação concreta
-- ADR obrigatório após benchmark para registrar a decisão com evidência
+- Golden set deve ser construído antes de qualquer implementação concreta
+- ADR obrigatório após avaliação para registrar a decisão com evidência
 
 ## Riscos
 
 | Risco | Mitigação |
 |---|---|
-| Nenhum SLM passa no benchmark | Haiku aprovado como fallback; baseline já estabelecido |
+| Nenhum SLM passa na avaliação | Haiku aprovado como fallback; baseline já estabelecido |
 | Custo alto em MVP | Modelo econômico; limitar tools disponíveis; avaliar custo por sessão |
 | Fallback automático gera inconsistências | Fallback entre providers não aprovado para MVP |
 | Retries com efeitos colaterais | Retries limitados a erros transitórios; tool calls não são retriados automaticamente |
@@ -185,7 +227,7 @@ Pode participar do benchmark como candidato SLM se viabilidade operacional for d
 
 ## Perguntas Abertas
 
-1. Qual SLM será avaliado primeiro no benchmark?
+1. Qual SLM será avaliado primeiro?
 2. Como armazenar e versionar os prompts do sistema?
 3. Incluir cache semântico de respostas para reduzir custo?
 4. Para provider self-hosted: qual infraestrutura mínima aceitável para o MVP?
@@ -193,21 +235,25 @@ Pode participar do benchmark como candidato SLM se viabilidade operacional for d
 
 ## Recomendação
 
-Aprovar a **estratégia** desta RFC:
+Aprovar:
 
-1. Interface `LLMProvider` com contrato expandido como único ponto de integração — já implementada
-2. Seleção do provider concreto condicionada ao benchmark do FinOffer com golden set sintético
-3. Claude Haiku como modelo de referência e fallback aprovado caso nenhum SLM atinja paridade
-4. ADR obrigatório após benchmark com evidência de qualidade, custo e latência
-5. Fallback automático entre providers **não aprovado** para MVP
-6. `BedrockProvider` como implementação reserva para produção futura
+1. Interface `LLMProvider` com contrato expandido como único ponto de integração — já implementada.
+2. Desacoplamento entre LangGraph, domínio e SDKs de providers.
+3. Possibilidade de utilizar um SLM como modelo inicial do MVP.
+4. Implementação de apenas um provider no MVP.
+5. Seleção do modelo e provider por avaliação técnica com golden set sintético.
+6. Claude Haiku como modelo de referência e fallback aprovado caso nenhum SLM atinja paridade.
+7. Fallback automático entre providers **não aprovado** para MVP.
+8. `BedrockProvider` como implementação reserva para produção futura.
+9. ADR obrigatório após avaliação com evidência de qualidade, custo e latência.
 
-A implementação de qualquer provider concreto somente inicia após aprovação do ADR resultante do benchmark.
+A implementação de qualquer provider concreto somente inicia após aprovação do ADR resultante da avaliação técnica.
 
 ## Referências
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md) — Seção 9
 - [PRD.md](../PRD.md) — FR-13, FR-14, FR-16
 - [ADR-004](../adr/ADR-004-python-fastapi.md)
+- [ADR-009](../adr/ADR-009-adapter-llm-provider.md)
 - [RFC-001](RFC-001-extracao-microsservicos.md) — AI Assistant como candidato futuro à extração
 - `src/finoffer/modules/ai_assistant/providers/base.py` — interface `LLMProvider`
