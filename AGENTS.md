@@ -1,5 +1,5 @@
 <!-- bmad:context -->
-<!-- Verified 2026-11-30 against 3ed052a. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+<!-- Verified 2026-11-30 against ad40eec. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
 
 ## FinOffer
 
@@ -10,7 +10,7 @@ Fictional financial-offers platform — practical lab for distributed systems, A
 - Never commit directly to `main`; PRs only, CI must pass before merge. Follow Conventional Commits.
 - Never modify `_bmad/`, applied migrations under `alembic/versions/`, or accepted ADRs without explicit task authorization.
 - Never run `terraform apply` or create AWS resources without explicit approval from the project owner.
-- No concrete LLM provider implementation until the FinOffer benchmark passes and an ADR is registered. Use only the `LLMProvider` interface (`src/finoffer/modules/ai_assistant/providers/base.py`). Mocks, interface extensions, and TODOs are allowed when requested. Claude Haiku is the reference model for comparison, not the mandatory provider.
+- No concrete LLM provider implementation until the technical evaluation is complete and an ADR is registered. Use only the `LLMProvider` interface (`src/finoffer/modules/ai_assistant/providers/base.py`). Mocks, interface extensions, and TODOs are allowed when requested. Claude Haiku is the reference model for comparison; the provider decision process is recorded in ADR-009.
 - Never commit `.env`; it is untracked by design. Local config: `.env.example`. Runtime secrets: AWS Secrets Manager and IAM roles. CI/CD auth: GitHub Actions OIDC.
 - **English** for code identifiers, comments, docstrings, commits, and technical logs. **Portuguese** for product docs, ADRs, RFCs, and planning documents, unless the document establishes another convention.
 
@@ -23,6 +23,7 @@ Fictional financial-offers platform — practical lab for distributed systems, A
 - Dependency injection (tenant context, DB session): `src/finoffer/dependencies.py`
 - Configuration (pydantic-settings, reads `.env`): `src/finoffer/config.py`
 - Applied migrations: `alembic/versions/` — generated, never hand-edited
+- Architecture decisions: `docs/adr/` — ADR-008 (module extraction policy), ADR-009 (LLM adapter strategy and model selection)
 
 ## Running and verifying
 
