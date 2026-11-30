@@ -14,6 +14,7 @@ companions:
   - _bmad-output/initiative-finoffer-mvp/tickets/epic-customer/prd-epic-customer/prd-epic-customer.md
 refined: true
 risk: low
+status: done
 ---
 
 # Customer
