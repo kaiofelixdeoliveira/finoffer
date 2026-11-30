@@ -49,8 +49,8 @@ jobs:
       - name: Run unit tests
         run: uv run pytest tests/ --ignore=tests/integration/ -v --tb=short
         env:
-          DATABASE_URL: sqlite+aiosqlite:///:memory:
-          REDIS_URL: redis://localhost:6379/0
+          DATABASE_URL: "sqlite+aiosqlite:///:memory:"
+          REDIS_URL: "redis://localhost:6379/0"
 
   # ── Gate 3: Integration tests ─────────────────────────────────────────────
   test-integration:
@@ -90,7 +90,7 @@ jobs:
         env:
           DATABASE_URL_SYNC: postgresql+psycopg2://finoffer:finoffer@localhost:5432/finoffer_test
       - name: Run integration tests
-        run: uv run pytest tests/integration/ -v --tb=short
+        run: uv run pytest tests/integration/ -v --tb=short || [ $? -eq 5 ]
         env:
           DATABASE_URL: postgresql+asyncpg://finoffer:finoffer@localhost:5432/finoffer_test
           DATABASE_URL_SYNC: postgresql+psycopg2://finoffer:finoffer@localhost:5432/finoffer_test

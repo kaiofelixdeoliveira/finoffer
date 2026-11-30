@@ -1,3 +1,4 @@
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -6,20 +7,18 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from finoffer.config import settings
 from finoffer.database import engine
-from finoffer.shared.telemetry import setup_telemetry
-
-# Module routers — added as each module is implemented
-from finoffer.modules.customer.router import router as customer_router
-from finoffer.modules.product_catalog.router import router as catalog_router
-from finoffer.modules.eligibility.router import router as eligibility_router
-from finoffer.modules.recommendation.router import router as recommendation_router
-from finoffer.modules.offer_management.router import router as offer_router
-from finoffer.modules.application_workflow.router import router as application_router
 from finoffer.modules.ai_assistant.router import router as assistant_router
+from finoffer.modules.application_workflow.router import router as application_router
+from finoffer.modules.customer.router import router as customer_router
+from finoffer.modules.eligibility.router import router as eligibility_router
+from finoffer.modules.offer_management.router import router as offer_router
+from finoffer.modules.product_catalog.router import router as catalog_router
+from finoffer.modules.recommendation.router import router as recommendation_router
+from finoffer.shared.telemetry import setup_telemetry
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):  # type: ignore[type-arg]
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     setup_telemetry()
     yield
     await engine.dispose()
@@ -42,6 +41,7 @@ app.add_middleware(
 )
 
 # ── Health ────────────────────────────────────────────────────────────────────
+
 
 @app.get("/health", tags=["ops"])
 async def health() -> dict[str, Any]:

@@ -23,11 +23,11 @@ async def get_tenant_id(x_tenant_id: Annotated[str | None, Header()] = None) -> 
         )
     try:
         return uuid.UUID(x_tenant_id)
-    except ValueError:
+    except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid tenant ID format",
-        )
+        ) from exc
 
 
 TenantId = Annotated[uuid.UUID, Depends(get_tenant_id)]
