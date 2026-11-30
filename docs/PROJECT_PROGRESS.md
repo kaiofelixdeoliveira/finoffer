@@ -24,6 +24,9 @@
 | ADR-008 registrado — política de extração de módulos | ✅ Concluído | 2026-11-30 |
 | ADR-009 registrado — adapter LLM e seleção de modelo | ✅ Concluído | 2026-11-30 |
 | ADR-010 registrado — estratégia de autenticação para o MVP | ✅ Concluído | 2026-11-30 |
+| Epic PRD Customer criado (CUST-01, CUST-02) | ✅ Concluído | 2026-11-30 |
+| Epic PRD Product Catalog criado (PROD-01, PROD-02) | ✅ Concluído | 2026-11-30 |
+| RFC-003 criada — observabilidade e analytics de produto | ✅ Em revisão | 2026-11-30 |
 | Repositório GitHub criado | ✅ Concluído | 2026-11-30 |
 | Estrutura do projeto Python criada (scaffolding) | ✅ Concluído | 2026-11-30 |
 | Interface `LLMProvider` criada (`providers/base.py`) | ✅ Concluído | 2026-11-30 |
@@ -75,3 +78,5 @@
 | 2026-11-30 | RFC-001 e RFC-002 aprovadas; ADR-008 e ADR-009 registrados |
 | 2026-11-30 | AGENTS.md criado e atualizado com políticas e decisões arquiteturais |
 | 2026-11-30 | ADR-010 registrado — estratégia de autenticação para o MVP (decisão de alta urgência fechada) |
+| 2026-11-30 | Epic PRDs criados: Customer (CUST-01/02) e Product Catalog (PROD-01/02) |
+| 2026-11-30 | RFC-003 criada — observabilidade operacional e analytics de produto (Em revisão) |
