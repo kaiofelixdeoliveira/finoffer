@@ -8,12 +8,24 @@ from sqlalchemy.ext.asyncio import (
 
 from finoffer.config import settings
 
+_url = settings.database_url
+_is_sqlite = _url.startswith("sqlite")
+
+# SQLite (used in unit tests) does not support pool_size/max_overflow
+_engine_kwargs = (
+    {}
+    if _is_sqlite
+    else {
+        "pool_size": settings.database_pool_size,
+        "max_overflow": settings.database_max_overflow,
+        "pool_pre_ping": True,
+    }
+)
+
 engine = create_async_engine(
-    settings.database_url,
-    pool_size=settings.database_pool_size,
-    max_overflow=settings.database_max_overflow,
+    _url,
     echo=settings.is_development,
-    pool_pre_ping=True,
+    **_engine_kwargs,
 )
 
 AsyncSessionFactory = async_sessionmaker(
