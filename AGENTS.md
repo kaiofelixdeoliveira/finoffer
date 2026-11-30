@@ -1,5 +1,5 @@
 <!-- bmad:context -->
-<!-- Verified 2026-11-30 against 4e7d749. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
+<!-- Verified 2026-11-30 against 3ed052a. Managed by bmad-project-context; edits inside this block are replaced on refresh. Keep anything you want preserved outside the markers. -->
 
 ## FinOffer
 
@@ -10,7 +10,7 @@ Fictional financial-offers platform — practical lab for distributed systems, A
 - Never commit directly to `main`; PRs only, CI must pass before merge. Follow Conventional Commits.
 - Never modify `_bmad/`, applied migrations under `alembic/versions/`, or accepted ADRs without explicit task authorization.
 - Never run `terraform apply` or create AWS resources without explicit approval from the project owner.
-- Never implement a concrete LLM provider or add provider-specific dependencies — RFC-002 is pending. Mocks, interfaces, and TODOs are allowed when requested.
+- No concrete LLM provider implementation until the FinOffer benchmark passes and an ADR is registered. Use only the `LLMProvider` interface (`src/finoffer/modules/ai_assistant/providers/base.py`). Mocks, interface extensions, and TODOs are allowed when requested. Claude Haiku is the reference model for comparison, not the mandatory provider.
 - Never commit `.env`; it is untracked by design. Local config: `.env.example`. Runtime secrets: AWS Secrets Manager and IAM roles. CI/CD auth: GitHub Actions OIDC.
 - **English** for code identifiers, comments, docstrings, commits, and technical logs. **Portuguese** for product docs, ADRs, RFCs, and planning documents, unless the document establishes another convention.
 
@@ -36,6 +36,7 @@ Fictional financial-offers platform — practical lab for distributed systems, A
 - `tenant_id` must always come from `get_tenant_id()` in `dependencies.py` — **never from request body, query params, or any client-supplied field**. All domain models extend `TenantBase`.
 - Every new domain model extends `TenantBase` (not bare `Base`) unless explicitly tenant-agnostic.
 - Eligibility evaluation is deterministic and LLM-independent — side effects or non-determinism in `src/finoffer/modules/eligibility/` are defects.
+- The AI assistant (`src/finoffer/modules/ai_assistant/`) does not decide eligibility, approve proposals, or perform financial calculations — those responsibilities belong to deterministic components.
 - The `audit` module has no registered router in `main.py`; do not add one without an explicit task.
 
 ## Known pitfalls
