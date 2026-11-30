@@ -1,0 +1,171 @@
+name: CI
+
+on:
+  push:
+    branches: [develop, homolog, main, stable]
+  pull_request:
+    branches: [develop, homolog, main, stable]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── Gate 1: Static analysis ───────────────────────────────────────────────
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      - name: Install dependencies
+        run: uv pip install -e ".[dev]" --system
+      - name: Run ruff check
+        run: ruff check src/ tests/
+      - name: Run ruff format check
+        run: ruff format --check src/ tests/
+
+  typecheck:
+    name: Type Check (mypy strict)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      - name: Install dependencies
+        run: uv pip install -e ".[dev]" --system
+      - name: Run mypy
+        run: mypy src/
+
+  # ── Gate 2: Unit tests ────────────────────────────────────────────────────
+  test-unit:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    needs: [lint, typecheck]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      - name: Install dependencies
+        run: uv pip install -e ".[dev]" --system
+      - name: Run unit tests
+        run: pytest tests/ --ignore=tests/integration/ -v --tb=short
+        env:
+          DATABASE_URL: sqlite+aiosqlite:///:memory:
+          REDIS_URL: redis://localhost:6379/0
+
+  # ── Gate 3: Integration tests ─────────────────────────────────────────────
+  test-integration:
+    name: Integration Tests (PostgreSQL + Redis)
+    runs-on: ubuntu-latest
+    needs: [lint, typecheck]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: finoffer
+          POSTGRES_PASSWORD: finoffer
+          POSTGRES_DB: finoffer_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      - name: Install dependencies
+        run: uv pip install -e ".[dev]" --system
+      - name: Run migrations
+        run: alembic upgrade head
+        env:
+          DATABASE_URL_SYNC: postgresql+psycopg2://finoffer:finoffer@localhost:5432/finoffer_test
+      - name: Run integration tests
+        run: pytest tests/integration/ -v --tb=short
+        env:
+          DATABASE_URL: postgresql+asyncpg://finoffer:finoffer@localhost:5432/finoffer_test
+          DATABASE_URL_SYNC: postgresql+psycopg2://finoffer:finoffer@localhost:5432/finoffer_test
+          REDIS_URL: redis://localhost:6379/0
+
+  # ── Gate 4: AI Code Review ────────────────────────────────────────────────
+  ai-review:
+    name: AI Code Review
+    runs-on: ubuntu-latest
+    needs: [lint, typecheck]
+    if: github.event_name == 'pull_request'
+    permissions:
+      pull-requests: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Get PR diff
+        id: diff
+        run: |
+          git diff origin/${{ github.base_ref }}...HEAD \
+            -- 'src/**/*.py' 'tests/**/*.py' \
+            > /tmp/pr_diff.txt
+          echo "lines=$(wc -l < /tmp/pr_diff.txt)" >> "$GITHUB_OUTPUT"
+      - name: Run AI review
+        if: steps.diff.outputs.lines != '0'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          python3 .github/scripts/ai_review.py
+
+  # ── Gate 5: Security scan ─────────────────────────────────────────────────
+  security:
+    name: Security Scan (pip-audit + bandit)
+    runs-on: ubuntu-latest
+    needs: [lint]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      - name: Install tools
+        run: |
+          uv pip install pip-audit bandit --system
+          uv pip install -e ".[dev]" --system
+      - name: pip-audit (dependency vulnerabilities)
+        run: pip-audit --desc on
+      - name: bandit (code security)
+        run: bandit -r src/ -ll -x src/finoffer/tests
+
+  # ── Summary gate: all required checks ────────────────────────────────────
+  ci-ok:
+    name: CI Passed
+    runs-on: ubuntu-latest
+    needs: [lint, typecheck, test-unit, test-integration, security]
+    if: always()
+    steps:
+      - name: Check all gates
+        run: |
+          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]]; then
+            echo "One or more CI gates failed"
+            exit 1
+          fi
+          echo "All CI gates passed"
