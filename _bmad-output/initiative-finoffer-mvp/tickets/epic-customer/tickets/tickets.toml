@@ -1,0 +1,26 @@
+# Epic Customer — story breakdown
+# Table order is build order. id is permanent, never reused.
+
+[[entry]]
+id = 1
+type = "story"
+title = "CRUD de cliente com perfil financeiro"
+description = "Operador cria clientes sintéticos com perfil financeiro completo, consulta por ID e lista por tenant — com isolamento por tenant funcionando ponta a ponta."
+verify = "POST cria com tenant_id do contexto; GET /{id} retorna 404 para outro tenant; GET / lista só o tenant autenticado; schema inclui score_credito, renda_mensal, segmento, historico_produtos; testes automatizados passam."
+covers = ["R1", "R2"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Hardening e integração downstream"
+description = "Edge cases cobertos, contrato de resposta validado e testes de integração com dois tenants no banco comprovam zero vazamento entre tenants."
+verify = "Teste de integração com PostgreSQL real: dois tenants, zero vazamento; GET /{id} retorna 404 para id inexistente e para id de outro tenant; contrato de resposta acordado com Eligibility/Recommendation."
+covers = ["R1", "R2"]
+after = [1]
+hitl = false
+risk = "low"
+refine = true

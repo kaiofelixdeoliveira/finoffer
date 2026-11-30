@@ -1,0 +1,17 @@
+# FinOffer MVP — epic breakdown
+# Table order is build order. id is permanent, never reused.
+
+[[epic]]
+id = 1
+slug = "epic-customer"
+title = "Customer"
+description = "Gestão de clientes sintéticos com perfil financeiro e isolamento por tenant — base para elegibilidade, recomendação e application workflow."
+covers = ["R1"]
+
+[[epic]]
+id = 2
+slug = "epic-product-catalog"
+title = "Product Catalog"
+description = "Catálogo de produtos financeiros com regras de elegibilidade estruturadas — contrato base para Eligibility, Recommendation e AI Assistant."
+covers = ["R2"]
+after = [{ epic = 1, needs = "product_id format agreed (OQ-1 Customer / OQ-2 Product Catalog)" }]

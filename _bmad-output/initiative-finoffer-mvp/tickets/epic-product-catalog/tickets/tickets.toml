@@ -1,0 +1,27 @@
+# Epic Product Catalog — story breakdown
+# Table order is build order. id is permanent, never reused.
+
+[[entry]]
+id = 1
+type = "story"
+title = "CRUD de produto com regras de elegibilidade"
+description = "Operador cria produtos financeiros sintéticos com eligibility_rules estruturado, consulta por ID (com as regras) e lista o catálogo por tenant — com schema acordado com Eligibility."
+verify = "POST cria com tenant_id do contexto e eligibility_rules validado; GET /{id} retorna 404 para outro tenant; GET / lista só o tenant autenticado; schema de eligibility_rules acordado com Eligibility (OQ-1 fechada); testes automatizados passam."
+covers = ["R1", "R2"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+unknown = "Schema exato de eligibility_rules não acordado com Eligibility ainda — fechar OQ-1 antes de implementar"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Hardening e integração downstream"
+description = "Edge cases cobertos, eligibility_rules testado ponta a ponta e testes de integração com dois tenants comprovam zero vazamento."
+verify = "Teste de integração com PostgreSQL real: dois tenants, zero vazamento; Eligibility consome eligibility_rules sem transformação adicional; GET /{id} retorna 404 para id inexistente e para id de outro tenant."
+covers = ["R1", "R2"]
+after = [1]
+hitl = false
+risk = "low"
+refine = true
