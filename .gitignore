@@ -66,3 +66,7 @@ logs/
 
 # Local scripts / scratch
 scratch/
+
+# Claude Code local settings (environment-specific, not shared)
+.claude/settings.local.json
+.claude/settings.json
