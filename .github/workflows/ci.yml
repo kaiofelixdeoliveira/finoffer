@@ -18,14 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
       - name: Install dependencies
-        run: uv pip install -e ".[dev]" --system
+        run: uv sync --extra dev
       - name: Run ruff check
-        run: ruff check src/ tests/
+        run: uv run ruff check src/ tests/
       - name: Run ruff format check
-        run: ruff format --check src/ tests/
+        run: uv run ruff format --check src/ tests/
 
   typecheck:
     name: Type Check (mypy strict)
@@ -33,12 +31,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
       - name: Install dependencies
-        run: uv pip install -e ".[dev]" --system
+        run: uv sync --extra dev
       - name: Run mypy
-        run: mypy src/
+        run: uv run mypy src/
 
   # ── Gate 2: Unit tests ────────────────────────────────────────────────────
   test-unit:
@@ -48,12 +44,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
       - name: Install dependencies
-        run: uv pip install -e ".[dev]" --system
+        run: uv sync --extra dev
       - name: Run unit tests
-        run: pytest tests/ --ignore=tests/integration/ -v --tb=short
+        run: uv run pytest tests/ --ignore=tests/integration/ -v --tb=short
         env:
           DATABASE_URL: sqlite+aiosqlite:///:memory:
           REDIS_URL: redis://localhost:6379/0
@@ -73,7 +67,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U finoffer"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -89,16 +83,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
       - name: Install dependencies
-        run: uv pip install -e ".[dev]" --system
+        run: uv sync --extra dev
       - name: Run migrations
-        run: alembic upgrade head
+        run: uv run alembic upgrade head
         env:
           DATABASE_URL_SYNC: postgresql+psycopg2://finoffer:finoffer@localhost:5432/finoffer_test
       - name: Run integration tests
-        run: pytest tests/integration/ -v --tb=short
+        run: uv run pytest tests/integration/ -v --tb=short
         env:
           DATABASE_URL: postgresql+asyncpg://finoffer:finoffer@localhost:5432/finoffer_test
           DATABASE_URL_SYNC: postgresql+psycopg2://finoffer:finoffer@localhost:5432/finoffer_test
@@ -133,8 +125,7 @@ jobs:
           REPO: ${{ github.repository }}
           BASE_REF: ${{ github.base_ref }}
           HEAD_SHA: ${{ github.sha }}
-        run: |
-          python3 .github/scripts/ai_review.py
+        run: python3 .github/scripts/ai_review.py
 
   # ── Gate 5: Security scan ─────────────────────────────────────────────────
   security:
@@ -144,16 +135,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v4
-        with:
-          version: "latest"
-      - name: Install tools
-        run: |
-          uv pip install pip-audit bandit --system
-          uv pip install -e ".[dev]" --system
+      - name: Install dependencies
+        run: uv sync --extra dev
       - name: pip-audit (dependency vulnerabilities)
-        run: pip-audit --desc on
+        run: uv run pip-audit --desc on
       - name: bandit (code security)
-        run: bandit -r src/ -ll -x src/finoffer/tests
+        run: uv run bandit -r src/ -ll
 
   # ── Summary gate: all required checks ────────────────────────────────────
   ci-ok:
@@ -163,9 +150,18 @@ jobs:
     if: always()
     steps:
       - name: Check all gates
+        env:
+          LINT: ${{ needs.lint.result }}
+          TYPECHECK: ${{ needs.typecheck.result }}
+          TEST_UNIT: ${{ needs.test-unit.result }}
+          TEST_INT: ${{ needs.test-integration.result }}
+          SECURITY: ${{ needs.security.result }}
         run: |
-          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]]; then
-            echo "One or more CI gates failed"
-            exit 1
-          fi
+          echo "lint=$LINT typecheck=$TYPECHECK test-unit=$TEST_UNIT test-integration=$TEST_INT security=$SECURITY"
+          for result in "$LINT" "$TYPECHECK" "$TEST_UNIT" "$TEST_INT" "$SECURITY"; do
+            if [[ "$result" == "failure" || "$result" == "cancelled" ]]; then
+              echo "One or more CI gates failed"
+              exit 1
+            fi
+          done
           echo "All CI gates passed"
