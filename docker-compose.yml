@@ -1,0 +1,76 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: finoffer
+      POSTGRES_PASSWORD: finoffer
+      POSTGRES_DB: finoffer
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finoffer"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # LocalStack (SQS local) — opcional para desenvolvimento local
+  # Descomente para habilitar SQS local via LocalStack
+  # localstack:
+  #   image: localstack/localstack:latest
+  #   ports:
+  #     - "4566:4566"
+  #   environment:
+  #     - SERVICES=sqs
+  #     - DEFAULT_REGION=us-east-1
+  #   volumes:
+  #     - localstack_data:/var/lib/localstack
+
+  app:
+    build:
+      context: .
+      target: app
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://finoffer:finoffer@postgres:5432/finoffer
+      DATABASE_URL_SYNC: postgresql+psycopg2://finoffer:finoffer@postgres:5432/finoffer
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./src:/app/src  # hot-reload in dev
+
+  worker:
+    build:
+      context: .
+      target: worker
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://finoffer:finoffer@postgres:5432/finoffer
+      DATABASE_URL_SYNC: postgresql+psycopg2://finoffer:finoffer@postgres:5432/finoffer
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  # localstack_data:
