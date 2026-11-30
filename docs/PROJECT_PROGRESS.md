@@ -23,6 +23,7 @@
 | RFC-002 aprovada — estratégia de adapter LLM | ✅ Concluído | 2026-11-30 |
 | ADR-008 registrado — política de extração de módulos | ✅ Concluído | 2026-11-30 |
 | ADR-009 registrado — adapter LLM e seleção de modelo | ✅ Concluído | 2026-11-30 |
+| ADR-010 registrado — estratégia de autenticação para o MVP | ✅ Concluído | 2026-11-30 |
 | Repositório GitHub criado | ✅ Concluído | 2026-11-30 |
 | Estrutura do projeto Python criada (scaffolding) | ✅ Concluído | 2026-11-30 |
 | Interface `LLMProvider` criada (`providers/base.py`) | ✅ Concluído | 2026-11-30 |
@@ -50,9 +51,8 @@
 
 | # | Decisão | Referência | Urgência |
 |---|---|---|---|
-| 1 | Estratégia de autenticação para o MVP | — | Alta (bloqueia multitenancy) |
-| 2 | Estratégia de seeding de dados sintéticos | — | Média |
-| 3 | Escolha do modelo concreto (SLM ou Haiku) | ADR-009 — requer avaliação técnica | Média (bloqueia AI Assistant) |
+| 1 | Estratégia de seeding de dados sintéticos | — | Média |
+| 2 | Escolha do modelo concreto (SLM ou Haiku) | ADR-009 — requer avaliação técnica | Média (bloqueia AI Assistant) |
 
 ---
 
@@ -74,3 +74,4 @@
 | 2026-11-30 | Documentação inicial criada: PROJECT_CONTEXT, PRD, ARCHITECTURE, ADRs 001–007, RFCs 001–002 |
 | 2026-11-30 | RFC-001 e RFC-002 aprovadas; ADR-008 e ADR-009 registrados |
 | 2026-11-30 | AGENTS.md criado e atualizado com políticas e decisões arquiteturais |
+| 2026-11-30 | ADR-010 registrado — estratégia de autenticação para o MVP (decisão de alta urgência fechada) |
