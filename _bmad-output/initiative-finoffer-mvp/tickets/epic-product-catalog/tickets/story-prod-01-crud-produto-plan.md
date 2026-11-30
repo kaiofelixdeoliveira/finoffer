@@ -3,14 +3,14 @@ title: 'PROD-01 — CRUD de produto com regras de elegibilidade'
 type: feature
 ticket: '1'
 created: '2026-11-30'
-status: draft
-baseline_revision: ''
+status: built
+baseline_revision: '9bbce42482907ea06ea2aff05d7b8a535ac44ea0'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 context: []
 ---
@@ -79,13 +79,13 @@ context: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/finoffer/modules/product_catalog/models.py` — implementar `TipoProduto(StrEnum)` e `Product(TenantBase)` com campos nome, slug, tipo, descricao, eligibility_rules (JSON) e UniqueConstraint(tenant_id, slug) — base do modelo
-- [ ] `src/finoffer/modules/product_catalog/schemas.py` — implementar `EligibilityRules` (todos opcionais: score_minimo, renda_minima, segmentos_permitidos, historico_excluido), `ProductCreate` (extra="ignore"), `ProductResponse` (from_attributes=True), `ProductListResponse` — contrato de API
-- [ ] `src/finoffer/modules/product_catalog/service.py` — implementar `create_product` (com captura de IntegrityError → raises ValueError), `get_product` (filtra id AND tenant_id), `list_products` (filtra tenant_id, paginação) — lógica de domínio
-- [ ] `src/finoffer/modules/product_catalog/router.py` — implementar POST `""`, GET `"/{product_id}"`, GET `""` usando TenantId e DbSession; converter ValueError de slug duplicado em 409 — endpoints REST
-- [ ] `alembic/versions/20261130_HHMM_create_products_table.py` — migration com create_table para products (sa.String(36) para UUIDs, sa.JSON para eligibility_rules, sa.UniqueConstraint(tenant_id, slug)), downgrade dropa tabela — persistência
-- [ ] `tests/modules/product_catalog/__init__.py` — criar vazio — módulo de testes
-- [ ] `tests/modules/product_catalog/test_product.py` — criar ~15 unit tests cobrindo: criar válido, tenant_id ignorado no body, sem header 401, slug duplicado 409, slug em tenant diferente 201, eligibility_rules parcial/inválido/vazio, GET /{id} correto/cross-tenant/inexistente, GET / isolamento, paginação — cobertura do I/O Matrix
+- [x] `src/finoffer/modules/product_catalog/models.py` — implementar `TipoProduto(StrEnum)` e `Product(TenantBase)` com campos nome, slug, tipo, descricao, eligibility_rules (JSON) e UniqueConstraint(tenant_id, slug) — base do modelo
+- [x] `src/finoffer/modules/product_catalog/schemas.py` — implementar `EligibilityRules` (todos opcionais: score_minimo, renda_minima, segmentos_permitidos, historico_excluido), `ProductCreate` (extra="ignore"), `ProductResponse` (from_attributes=True), `ProductListResponse` — contrato de API
+- [x] `src/finoffer/modules/product_catalog/service.py` — implementar `create_product` (com captura de IntegrityError → raises ValueError), `get_product` (filtra id AND tenant_id), `list_products` (filtra tenant_id, paginação) — lógica de domínio
+- [x] `src/finoffer/modules/product_catalog/router.py` — implementar POST `""`, GET `"/{product_id}"`, GET `""` usando TenantId e DbSession; converter ValueError de slug duplicado em 409 — endpoints REST
+- [x] `alembic/versions/20261130_HHMM_create_products_table.py` — migration com create_table para products (sa.String(36) para UUIDs, sa.JSON para eligibility_rules, sa.UniqueConstraint(tenant_id, slug)), downgrade dropa tabela — persistência
+- [x] `tests/modules/product_catalog/__init__.py` — criar vazio — módulo de testes
+- [x] `tests/modules/product_catalog/test_product.py` — criar ~15 unit tests cobrindo: criar válido, tenant_id ignorado no body, sem header 401, slug duplicado 409, slug em tenant diferente 201, eligibility_rules parcial/inválido/vazio, GET /{id} correto/cross-tenant/inexistente, GET / isolamento, paginação — cobertura do I/O Matrix
 
 **Acceptance Criteria:**
 - Given POST /v1/products com payload válido e X-Tenant-Id, when criar, then 201 e tenant_id = header
@@ -100,9 +100,15 @@ context: []
 
 ## Implementation Notes
 
+- Implemented all 7 tasks; 17 unit tests pass (SQLite in-memory)
+- Patches applied from quick review: `Mapped[str | None]` for `descricao`, removed redundant inner import in `_rules_to_dict`, tightened pagination assertion to `== 3`, added `test_list_does_not_leak_across_tenants` for cross-tenant GET / isolation
+- mypy strict: 0 issues; ruff: 0 issues
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Pass 1 (quick) — 4 patch, 8 false. Patches applied: (1) `Mapped[str | None]` for nullable descricao column; (2) moved `EligibilityRules` import to top-level, removed forward reference quote in `_rules_to_dict`; (3) `>= 3` → `== 3` in pagination test; (4) added `test_list_does_not_leak_across_tenants` to cover cross-tenant GET / scenario from I/O Matrix. False findings: tipo Mapped[str] consistent with Customer pattern; db.rollback() safe (per-request session); created_at/updated_at intentionally excluded; nullable=False without server_default consistent with Customer; dependency_overrides pattern safe (same session reused, outer fixture clears); EligibilityRules validator converts ORM dict before Pydantic validates nested model.
 
 ## Design Notes
 
