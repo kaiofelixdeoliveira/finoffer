@@ -40,9 +40,7 @@ def upgrade() -> None:
         sa.Column("segmento", sa.String(16), nullable=False),
         sa.Column("historico_produtos", sa.JSON(), nullable=False),
     )
-    op.create_index("ix_customers_tenant_id", "customers", ["tenant_id"])
 
 
 def downgrade() -> None:
-    op.drop_index("ix_customers_tenant_id", table_name="customers")
     op.drop_table("customers")

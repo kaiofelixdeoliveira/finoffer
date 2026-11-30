@@ -7,7 +7,7 @@ import sys
 import textwrap
 import urllib.request
 
-ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 GH_TOKEN = os.environ["GH_TOKEN"]
 PR_NUMBER = os.environ["PR_NUMBER"]
 REPO = os.environ["REPO"]
@@ -134,6 +134,10 @@ def post_comment(body: str) -> None:
 
 
 def main() -> None:
+    if not ANTHROPIC_API_KEY:
+        print("ANTHROPIC_API_KEY not configured — skipping AI review")
+        return
+
     diff = get_diff()
     if not diff.strip():
         print("Empty diff — skipping AI review")
