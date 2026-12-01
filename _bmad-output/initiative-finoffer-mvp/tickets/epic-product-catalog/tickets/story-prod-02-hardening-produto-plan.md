@@ -3,14 +3,14 @@ title: 'PROD-02 — Hardening e integração downstream do product_catalog'
 type: feature
 ticket: '2'
 created: '2026-12-01'
-status: in-review
+status: built
 baseline_revision: 'e3f4b9b2c81e858d92266d1110beb2d5b3487d1b'
 route: full
 route_source: pinned
 risk: low
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 context: []
 ---
@@ -89,6 +89,8 @@ context: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+Pass 1 (quick) — 0 findings. Todos os 9 critérios de aceitação cobertos; sem violações de AGENTS.md. Nenhum source de product_catalog tocado; conftest.py não modificado; fixtures reutilizadas sem redefinição.
 
 ## Design Notes
 
