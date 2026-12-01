@@ -3,7 +3,7 @@ title: 'PROD-02 — Hardening e integração downstream do product_catalog'
 type: feature
 ticket: '2'
 created: '2026-12-01'
-status: in-progress
+status: in-review
 baseline_revision: 'e3f4b9b2c81e858d92266d1110beb2d5b3487d1b'
 route: full
 route_source: pinned
@@ -65,7 +65,7 @@ context: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/integration/test_product_isolation.py` — criar com 9 testes de integração: (1) GET cross-tenant → 404, (2) GET lista não vaza entre tenants, (3) GET UUID inexistente → 404, (4) eligibility_rules round-trip completo, (5) eligibility_rules parcial aceito, (6) contrato downstream exato, (7) slug duplicado mesmo tenant → 409, (8) slug duplicado tenants distintos → 201, (9) paginação — importar fixtures do conftest existente
+- [x] `tests/integration/test_product_isolation.py` — criar com 9 testes de integração: (1) GET cross-tenant → 404, (2) GET lista não vaza entre tenants, (3) GET UUID inexistente → 404, (4) eligibility_rules round-trip completo, (5) eligibility_rules parcial aceito, (6) contrato downstream exato, (7) slug duplicado mesmo tenant → 409, (8) slug duplicado tenants distintos → 201, (9) paginação — importar fixtures do conftest existente
 
 **Acceptance Criteria:**
 - Given banco PostgreSQL com dois tenants, when GET /v1/products/{id_de_tenant_a} com X-Tenant-Id: tenant-B, then 404 (isolamento)
@@ -79,6 +79,12 @@ context: []
 - `uv run pytest tests/integration/test_product_isolation.py -v` todos passam com PostgreSQL disponível
 
 ## Implementation Notes
+
+- Created `tests/integration/test_product_isolation.py` with 9 integration tests
+- All 9 I/O Matrix scenarios covered: cross-tenant 404, list isolation, nonexistent 404, eligibility_rules full/partial round-trip, exact response contract, slug duplicate 409, cross-tenant slug 201, pagination (full page + empty second page)
+- Followed `test_customer_isolation.py` pattern exactly: imports `TENANT_A_ID` from conftest, uses `client_a`/`client_b` fixtures, zero new fixtures
+- mypy src/ 0 errors; ruff 0 issues; ruff format clean; 37/37 unit tests pass (no regressions)
+- Integration tests require `make docker-up` — not runnable without PostgreSQL
 
 ## Plan Change Log
 
