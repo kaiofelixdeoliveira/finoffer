@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,7 +39,7 @@ class Settings(BaseSettings):
     outbox_batch_size: int = 10
 
     # LLM (RFC-002)
-    anthropic_api_key: str = ""
+    anthropic_api_key: SecretStr = SecretStr("")
     llm_model: str = "claude-haiku-5-5"
     llm_max_tokens: int = 2048
 
