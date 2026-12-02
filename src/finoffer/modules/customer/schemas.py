@@ -38,15 +38,24 @@ class CustomerResponse(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def coerce_historico(cls, data: Any) -> Any:
-        # JSON column stores UUID strings; convert to uuid.UUID on read
-        if hasattr(data, "__dict__"):
+        # JSON column stores UUID strings; convert to uuid.UUID on read.
+        # Build a plain dict to avoid mutating the ORM-tracked instance in-place,
+        # which would cause the session to flush non-serializable uuid.UUID objects.
+        if hasattr(data, "__dict__") and not isinstance(data, dict):
             raw = getattr(data, "historico_produtos", None)
             if isinstance(raw, list):
-                object.__setattr__(
-                    data,
-                    "historico_produtos",
-                    [uuid.UUID(str(v)) if not isinstance(v, uuid.UUID) else v for v in raw],
-                )
+                return {
+                    "id": data.id,
+                    "tenant_id": data.tenant_id,
+                    "nome": data.nome,
+                    "cpf_hash": data.cpf_hash,
+                    "score_credito": data.score_credito,
+                    "renda_mensal": data.renda_mensal,
+                    "segmento": data.segmento,
+                    "historico_produtos": [
+                        uuid.UUID(str(v)) if not isinstance(v, uuid.UUID) else v for v in raw
+                    ],
+                }
         return data
 
 
