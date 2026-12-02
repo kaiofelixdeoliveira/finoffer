@@ -15,3 +15,11 @@ title = "Product Catalog"
 description = "Catálogo de produtos financeiros com regras de elegibilidade estruturadas — contrato base para Eligibility, Recommendation e AI Assistant."
 covers = ["R2"]
 after = [{ epic = 1, needs = "product_id format agreed (OQ-1 Customer / OQ-2 Product Catalog)" }]
+
+[[epic]]
+id = 3
+slug = "epic-eligibility"
+title = "Eligibility"
+description = "Motor de avaliação de elegibilidade determinístico — sem LLM. Dado um cliente e um produto, determina se o cliente é elegível com base em EligibilityRules. Stateless, read-only, reproduzível."
+covers = ["R3"]
+after = [{ epic = 2, needs = "EligibilityRules schema finalizado e PROD-01 mergeado" }]
