@@ -3,7 +3,7 @@ title: 'PROD-01 — CRUD de produto com regras de elegibilidade'
 type: feature
 ticket: '1'
 created: '2026-11-30'
-status: built
+status: done
 baseline_revision: '9bbce42482907ea06ea2aff05d7b8a535ac44ea0'
 route: full
 route_source: pinned
