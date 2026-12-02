@@ -1,12 +1,11 @@
 """Unit tests for ELIG-01 — Eligibility engine + REST endpoint."""
 
 import uuid
-from decimal import Decimal
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from tests.conftest import OTHER_TENANT_ID, TEST_TENANT_ID
+from tests.conftest import OTHER_TENANT_ID
 
 CUSTOMER_PAYLOAD = {
     "nome": "Maria Souza",
@@ -176,7 +175,6 @@ async def test_segmentos_lista_vazia_reprova(client: AsyncClient) -> None:
 @pytest.mark.asyncio
 async def test_customer_de_outro_tenant_retorna_404(client: AsyncClient) -> None:
     from finoffer.main import app
-    from finoffer.database import get_db_session
 
     # client uses TEST_TENANT_ID; create customer under OTHER_TENANT_ID
     async with AsyncClient(
