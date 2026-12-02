@@ -3,7 +3,7 @@ title: 'ELIG-01 — Engine de elegibilidade + endpoint REST'
 type: feature
 ticket: 1
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: '631634fc42f70bc56b0d5ee025f0d80d7ef3df65'
 route: full
 route_source: pinned
