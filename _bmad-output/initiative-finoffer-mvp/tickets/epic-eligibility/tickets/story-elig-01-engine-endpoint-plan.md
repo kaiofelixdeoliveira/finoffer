@@ -3,7 +3,7 @@ title: 'ELIG-01 — Engine de elegibilidade + endpoint REST'
 type: feature
 ticket: 1
 created: '2026-12-02'
-status: in-progress
+status: built
 baseline_revision: '631634fc42f70bc56b0d5ee025f0d80d7ef3df65'
 route: full
 route_source: pinned
@@ -101,6 +101,17 @@ context: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+**2026-12-02 — quick review, iteration 0**
+
+No findings. All acceptance criteria verified:
+- 12/12 unit tests pass (`uv run pytest tests/modules/eligibility/ -v`)
+- `uv run ruff check src/finoffer/modules/eligibility/` — no errors
+- `uv run mypy src/finoffer/modules/eligibility/ --strict` — no errors
+- Engine is stateless, deterministic, no I/O, no LLM
+- `tenant_id` only from `TenantId` dependency
+- `Decimal → float` conversion in `evaluate_renda` only
+- No new ORM model, no migration
 
 ## Design Notes
 
