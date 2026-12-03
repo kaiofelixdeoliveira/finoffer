@@ -3,14 +3,14 @@ title: 'ELIG-02 — Hardening: testes de contrato, tenant isolation e determinis
 type: feature
 ticket: 2
 created: '2026-12-03'
-status: in-review
+status: built
 baseline_revision: 'c81368b4ff4e3e00e7c6d9d8e66c1d6e6b9e7a2f'
 route: full
 route_source: pinned
 risk: low
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 context: []
 ---
@@ -81,6 +81,8 @@ context: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+Quick lens — no findings. All 7 acceptance criteria verified by inspection: tenant isolation (customer + product), determinism 3×, response contract, `historico_excluido: []` edge case, and 4× direct rules.py call tests. No production code changes. No AGENTS.md rule violations. `other_client` correctly shares the `app.dependency_overrides` db session via `ASGITransport(app=app)`, making both tenant clients operate on the same in-memory SQLite instance — isolation is enforced by `tenant_id` header routing through `get_tenant_id()`, not by separate databases.
 
 ## Design Notes
 
