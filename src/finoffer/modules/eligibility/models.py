@@ -1,1 +1,1 @@
-# eligibility/models.py — to be implemented
+# No ORM model needed — eligibility evaluation is stateless
