@@ -158,7 +158,10 @@ async def test_segmentos_lista_vazia_reprova(client: AsyncClient) -> None:
         {
             **PRODUCT_PAYLOAD,
             "slug": "prod-seg-vazia",
-            "eligibility_rules": {**PRODUCT_PAYLOAD["eligibility_rules"], "segmentos_permitidos": []},
+            "eligibility_rules": {
+                **PRODUCT_PAYLOAD["eligibility_rules"],
+                "segmentos_permitidos": [],
+            },
         },
     )
     r = await client.post("/v1/eligibility/evaluate", json={"customer_id": cid, "product_id": pid})
@@ -218,9 +221,7 @@ async def test_product_de_outro_tenant_retorna_404(client: AsyncClient) -> None:
 async def test_sem_tenant_header_retorna_401() -> None:
     from finoffer.main import app
 
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as anon_client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon_client:
         r = await anon_client.post(
             "/v1/eligibility/evaluate",
             json={"customer_id": str(uuid.uuid4()), "product_id": str(uuid.uuid4())},

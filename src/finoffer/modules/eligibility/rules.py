@@ -35,7 +35,9 @@ def evaluate_renda(renda_mensal: Decimal, renda_minima: float | None) -> Criteri
 
 def evaluate_segmento(segmento: str, segmentos_permitidos: list[str] | None) -> CriterionResult:
     if segmentos_permitidos is None:
-        return CriterionResult(rule="segmentos_permitidos", passed=True, detail="sem restrição de segmento")
+        return CriterionResult(
+            rule="segmentos_permitidos", passed=True, detail="sem restrição de segmento"
+        )
     passed = segmento in segmentos_permitidos
     detail = (
         f"segmento {segmento} em {segmentos_permitidos}"
@@ -50,7 +52,9 @@ def evaluate_historico(
     historico_excluido: list[uuid.UUID] | None,
 ) -> CriterionResult:
     if historico_excluido is None:
-        return CriterionResult(rule="historico_excluido", passed=True, detail="sem restrição de histórico")
+        return CriterionResult(
+            rule="historico_excluido", passed=True, detail="sem restrição de histórico"
+        )
     historico_set = {uuid.UUID(str(v)) for v in historico_produtos}
     excluido_set = set(historico_excluido)
     conflitos = historico_set & excluido_set
