@@ -1,0 +1,14 @@
+# epic-recommendation — story breakdown
+
+[[story]]
+id = 1
+slug = "story-rec-01-engine-endpoint"
+title = "Engine de recomendação + endpoint REST"
+covers = ["R4"]
+
+[[story]]
+id = 2
+slug = "story-rec-02-hardening"
+title = "Hardening: testes de contrato, tenant isolation e determinismo"
+covers = ["R4"]
+after = [1]
