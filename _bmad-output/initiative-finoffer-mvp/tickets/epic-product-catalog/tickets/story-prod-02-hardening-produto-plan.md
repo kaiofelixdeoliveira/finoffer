@@ -3,7 +3,7 @@ title: 'PROD-02 — Hardening e integração downstream do product_catalog'
 type: feature
 ticket: '2'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: 'e3f4b9b2c81e858d92266d1110beb2d5b3487d1b'
 route: full
 route_source: pinned
