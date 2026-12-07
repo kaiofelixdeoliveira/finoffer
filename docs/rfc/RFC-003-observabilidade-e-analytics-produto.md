@@ -1,6 +1,6 @@
 # RFC-003 — Observabilidade Operacional e Analytics de Produto
 
-**Status:** Em revisão  
+**Status:** Aceito  
 **Data:** 2026-11-30  
 **Autores:** Time de Engenharia FinOffer  
 **Revisores:** —
