@@ -3,7 +3,7 @@ title: 'REC-01 — Engine de recomendação + endpoint REST'
 type: feature
 ticket: 1
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: '1e9c67463a2c2f0b5400e0693eaec0480fe37da3'
 route: full
 route_source: auto

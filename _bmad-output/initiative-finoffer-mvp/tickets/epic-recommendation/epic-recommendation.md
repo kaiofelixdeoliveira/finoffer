@@ -10,7 +10,8 @@ sources:
   - docs/ARCHITECTURE.md
 companions:
   - _bmad-output/initiative-finoffer-mvp/tickets/epic-recommendation/prd-epic-recommendation/prd-epic-recommendation.md
-refined: false
+refined: true
+status: done
 risk: medium
 ---
 

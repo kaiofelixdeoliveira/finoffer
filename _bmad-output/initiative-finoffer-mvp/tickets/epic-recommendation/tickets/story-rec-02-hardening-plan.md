@@ -3,7 +3,7 @@ title: 'REC-02 — Hardening: testes de contrato, tenant isolation e determinism
 type: feature
 ticket: 2
 created: '2026-12-07'
-status: in-progress
+status: done
 baseline_revision: 'f9eca48'
 route: oneshot
 route_source: auto
