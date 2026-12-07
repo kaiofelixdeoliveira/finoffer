@@ -31,3 +31,11 @@ title = "Recommendation"
 description = "Motor de recomendação de ofertas — determinístico, sem LLM. Dado um cliente, lista todos os produtos elegíveis do tenant ordenados por score de adequação ao perfil financeiro."
 covers = ["R4"]
 after = [{ epic = 3, needs = "engine de eligibility (evaluate) implementado e mergeado" }]
+
+[[epic]]
+id = 5
+slug = "epic-offer-management"
+title = "Offer Management"
+description = "Registro de impressões e cliques em ofertas, tenant-isolado, com formato de evento do RFC-003. Base para as métricas de engajamento (CTR)."
+covers = ["R5"]
+after = [{ epic = 4, needs = "product_id e ordem de exibição vindos de GET /v1/offers" }]
