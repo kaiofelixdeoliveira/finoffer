@@ -46,7 +46,7 @@ async def _event_count(db: AsyncSession) -> int:
 
 
 @pytest.mark.asyncio
-async def test_tenant_id_do_body_e_ignorado(client: AsyncClient, db_session: AsyncSession) -> None:
+async def test_body_tenant_id_is_ignored(client: AsyncClient, db_session: AsyncSession) -> None:
     cid = await _create_customer(client)
     pid = await _create_product(client)
 
@@ -71,7 +71,9 @@ async def test_tenant_id_do_body_e_ignorado(client: AsyncClient, db_session: Asy
 
 
 @pytest.mark.asyncio
-async def test_cross_tenant_clique_nao_grava(client: AsyncClient, db_session: AsyncSession) -> None:
+async def test_cross_tenant_click_is_not_recorded(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
     from finoffer.main import app
 
     pid = await _create_product(client)
@@ -96,7 +98,7 @@ async def test_cross_tenant_clique_nao_grava(client: AsyncClient, db_session: As
 
 
 @pytest.mark.asyncio
-async def test_posicao_negativa_retorna_422(client: AsyncClient, db_session: AsyncSession) -> None:
+async def test_negative_position_returns_422(client: AsyncClient, db_session: AsyncSession) -> None:
     cid = await _create_customer(client)
     pid = await _create_product(client)
 
@@ -112,7 +114,7 @@ async def test_posicao_negativa_retorna_422(client: AsyncClient, db_session: Asy
 
 
 @pytest.mark.asyncio
-async def test_customer_id_malformado_retorna_422(client: AsyncClient) -> None:
+async def test_malformed_customer_id_returns_422(client: AsyncClient) -> None:
     pid = await _create_product(client)
 
     r = await client.post(
@@ -126,7 +128,7 @@ async def test_customer_id_malformado_retorna_422(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_canal_padrao_api(client: AsyncClient, db_session: AsyncSession) -> None:
+async def test_default_channel_is_api(client: AsyncClient, db_session: AsyncSession) -> None:
     cid = await _create_customer(client)
     pid = await _create_product(client)
 
@@ -144,11 +146,11 @@ async def test_canal_padrao_api(client: AsyncClient, db_session: AsyncSession) -
 
 
 @pytest.mark.asyncio
-async def test_eventos_nao_alteram_recomendacao(client: AsyncClient) -> None:
+async def test_events_do_not_change_recommendation(client: AsyncClient) -> None:
     cid = await _create_customer(client)
     pid = await _create_product(client)
 
-    antes = (await client.get(f"/v1/offers?customer_id={cid}")).json()
+    before = (await client.get(f"/v1/offers?customer_id={cid}")).json()
 
     impression = await client.post(
         "/v1/interactions/impressions",
@@ -162,5 +164,5 @@ async def test_eventos_nao_alteram_recomendacao(client: AsyncClient) -> None:
     )
     assert click.status_code == 202
 
-    depois = (await client.get(f"/v1/offers?customer_id={cid}")).json()
-    assert antes == depois
+    after = (await client.get(f"/v1/offers?customer_id={cid}")).json()
+    assert before == after
