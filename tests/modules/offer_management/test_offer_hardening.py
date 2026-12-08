@@ -1,0 +1,163 @@
+"""OFF-02 — Hardening: tenant isolation, validação e independência de recomendação."""
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finoffer.modules.offer_management.models import OfferEvent
+from tests.conftest import OTHER_TENANT_ID, TEST_TENANT_ID
+
+CUSTOMER_PAYLOAD = {
+    "nome": "Beatriz Nunes",
+    "cpf_hash": "hashhard201",
+    "score_credito": 700,
+    "renda_mensal": "5000.00",
+    "segmento": "varejo",
+    "historico_produtos": [],
+}
+
+PRODUCT_PAYLOAD = {
+    "nome": "Crédito Hardening",
+    "slug": "credito-hardening",
+    "tipo": "credito_pessoal",
+    "eligibility_rules": {"score_minimo": 500},
+}
+
+
+async def _create_customer(client: AsyncClient, payload: dict | None = None) -> str:
+    r = await client.post("/v1/customers", json=payload or CUSTOMER_PAYLOAD)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def _create_product(client: AsyncClient, payload: dict | None = None) -> str:
+    r = await client.post("/v1/products", json=payload or PRODUCT_PAYLOAD)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def _event_count(db: AsyncSession) -> int:
+    result = await db.execute(select(func.count()).select_from(OfferEvent))
+    return int(result.scalar_one())
+
+
+# ── Requirement 1: tenant_id do body é ignorado ───────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_tenant_id_do_body_e_ignorado(client: AsyncClient, db_session: AsyncSession) -> None:
+    cid = await _create_customer(client)
+    pid = await _create_product(client)
+
+    r = await client.post(
+        "/v1/interactions/impressions",
+        json={
+            "customer_id": cid,
+            "product_id": pid,
+            "position": 1,
+            "tenant_id": str(OTHER_TENANT_ID),
+        },
+    )
+    assert r.status_code == 202
+
+    result = await db_session.execute(select(OfferEvent))
+    events = list(result.scalars().all())
+    assert len(events) == 1
+    assert events[0].tenant_id == TEST_TENANT_ID
+
+
+# ── Requirement 2: cross-tenant sem gravação ──────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_cross_tenant_clique_nao_grava(client: AsyncClient, db_session: AsyncSession) -> None:
+    from finoffer.main import app
+
+    pid = await _create_product(client)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"X-Tenant-Id": str(OTHER_TENANT_ID)},
+    ) as other_client:
+        other_cid = await _create_customer(other_client)
+
+    before = await _event_count(db_session)
+    r = await client.post(
+        "/v1/interactions/clicks",
+        json={"customer_id": other_cid, "product_id": pid, "position": 1},
+    )
+    assert r.status_code == 404
+    assert await _event_count(db_session) == before
+
+
+# ── Requirement 3: posição negativa ou zero ───────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_posicao_negativa_retorna_422(client: AsyncClient, db_session: AsyncSession) -> None:
+    cid = await _create_customer(client)
+    pid = await _create_product(client)
+
+    r = await client.post(
+        "/v1/interactions/clicks",
+        json={"customer_id": cid, "product_id": pid, "position": -3},
+    )
+    assert r.status_code == 422
+    assert await _event_count(db_session) == 0
+
+
+# ── Requirement 4: UUID malformado ────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_customer_id_malformado_retorna_422(client: AsyncClient) -> None:
+    pid = await _create_product(client)
+
+    r = await client.post(
+        "/v1/interactions/impressions",
+        json={"customer_id": "abc", "product_id": pid, "position": 1},
+    )
+    assert r.status_code == 422
+
+
+# ── Requirement 5: canal padrão ───────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_canal_padrao_api(client: AsyncClient, db_session: AsyncSession) -> None:
+    cid = await _create_customer(client)
+    pid = await _create_product(client)
+
+    r = await client.post(
+        "/v1/interactions/impressions",
+        json={"customer_id": cid, "product_id": pid, "position": 1},
+    )
+    assert r.status_code == 202
+
+    result = await db_session.execute(select(OfferEvent))
+    assert result.scalar_one().channel == "api"
+
+
+# ── Requirement 6: sem efeito sobre recomendação ──────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_eventos_nao_alteram_recomendacao(client: AsyncClient) -> None:
+    cid = await _create_customer(client)
+    pid = await _create_product(client)
+
+    antes = (await client.get(f"/v1/offers?customer_id={cid}")).json()
+
+    await client.post(
+        "/v1/interactions/impressions",
+        json={"customer_id": cid, "product_id": pid, "position": 1},
+    )
+    await client.post(
+        "/v1/interactions/clicks",
+        json={"customer_id": cid, "product_id": pid, "position": 1},
+    )
+
+    depois = (await client.get(f"/v1/offers?customer_id={cid}")).json()
+    assert antes == depois
