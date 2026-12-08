@@ -1,4 +1,4 @@
-"""OFF-02 — Hardening: tenant isolation, validação e independência de recomendação."""
+"""OFF-02 — Hardening: tenant isolation, validation, and independence from recommendation."""
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -42,7 +42,7 @@ async def _event_count(db: AsyncSession) -> int:
     return int(result.scalar_one())
 
 
-# ── Requirement 1: tenant_id do body é ignorado ───────────────────────────────
+# ── Requirement 1: body tenant_id is ignored ───────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -67,7 +67,7 @@ async def test_tenant_id_do_body_e_ignorado(client: AsyncClient, db_session: Asy
     assert events[0].tenant_id == TEST_TENANT_ID
 
 
-# ── Requirement 2: cross-tenant sem gravação ──────────────────────────────────
+# ── Requirement 2: cross-tenant does not record ──────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -92,7 +92,7 @@ async def test_cross_tenant_clique_nao_grava(client: AsyncClient, db_session: As
     assert await _event_count(db_session) == before
 
 
-# ── Requirement 3: posição negativa ou zero ───────────────────────────────────
+# ── Requirement 3: negative or zero position ───────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -108,7 +108,7 @@ async def test_posicao_negativa_retorna_422(client: AsyncClient, db_session: Asy
     assert await _event_count(db_session) == 0
 
 
-# ── Requirement 4: UUID malformado ────────────────────────────────────────────
+# ── Requirement 4: malformed UUID ────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -122,7 +122,7 @@ async def test_customer_id_malformado_retorna_422(client: AsyncClient) -> None:
     assert r.status_code == 422
 
 
-# ── Requirement 5: canal padrão ───────────────────────────────────────────────
+# ── Requirement 5: default channel ───────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -140,7 +140,7 @@ async def test_canal_padrao_api(client: AsyncClient, db_session: AsyncSession) -
     assert result.scalar_one().channel == "api"
 
 
-# ── Requirement 6: sem efeito sobre recomendação ──────────────────────────────
+# ── Requirement 6: no effect on recommendation ──────────────────────────────
 
 
 @pytest.mark.asyncio
@@ -150,14 +150,17 @@ async def test_eventos_nao_alteram_recomendacao(client: AsyncClient) -> None:
 
     antes = (await client.get(f"/v1/offers?customer_id={cid}")).json()
 
-    await client.post(
+    impression = await client.post(
         "/v1/interactions/impressions",
         json={"customer_id": cid, "product_id": pid, "position": 1},
     )
-    await client.post(
+    assert impression.status_code == 202
+
+    click = await client.post(
         "/v1/interactions/clicks",
         json={"customer_id": cid, "product_id": pid, "position": 1},
     )
+    assert click.status_code == 202
 
     depois = (await client.get(f"/v1/offers?customer_id={cid}")).json()
     assert antes == depois
