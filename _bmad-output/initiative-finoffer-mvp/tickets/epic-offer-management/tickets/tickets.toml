@@ -1,0 +1,14 @@
+# epic-offer-management — story breakdown
+
+[[story]]
+id = 1
+slug = "story-off-01-eventos-oferta"
+title = "Eventos de impressão e clique em oferta"
+covers = ["R5"]
+
+[[story]]
+id = 2
+slug = "story-off-02-hardening"
+title = "Hardening: tenant isolation, validação e independência de recomendação"
+covers = ["R5"]
+after = [1]
