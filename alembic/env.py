@@ -6,6 +6,7 @@ from sqlalchemy import engine_from_config, pool
 
 from finoffer.config import settings
 from finoffer.modules.application_workflow import models as _application_models  # noqa: F401
+from finoffer.modules.audit import models as _audit_models  # noqa: F401
 from finoffer.modules.customer import models as _customer_models  # noqa: F401
 from finoffer.modules.offer_management import models as _offer_models  # noqa: F401
 from finoffer.modules.product_catalog import models as _product_models  # noqa: F401
