@@ -32,7 +32,7 @@ As métricas HTTP, do worker, do Outbox, do pool e de negócio refletem as opera
 3. **Contadores de negócio**: propostas solicitadas e processadas por resultado, então os contadores refletem os resultados.
 4. **Latência**: processamento de uma proposta, então o histograma recebe um valor.
 5. **Outbox**: eventos publicados, pendentes e idade do mais antigo, então o contador e os gauges refletem o estado.
-6. **Pool do banco**: engine com pool, então o gauge de conexões abertas reflete o pool.
+6. **Pool do banco**: engine com pool e uma conexão em uso, então a métrica de conexões por estado (instrumentação do SQLAlchemy) mostra uma conexão `used`.
 7. **Ofertas servidas**: `GET /v1/offers` com 3 ofertas e outro com 0, então `ofertas servidas` soma 3 e as requisições de recomendação somam 2.
 8. **Sem PII**: nenhum rótulo com dado pessoal.
 9. **Flag desligada**: registrar métrica é no-op.

@@ -10,6 +10,8 @@ from finoffer.modules.product_catalog.models import Product
 from finoffer.modules.product_catalog.schemas import EligibilityRules
 from finoffer.modules.recommendation import ranker
 from finoffer.modules.recommendation.schemas import RecommendationResponse
+from finoffer.shared import metrics
+from finoffer.shared.metrics import tenant_attributes
 
 
 async def get_offers(
@@ -60,6 +62,11 @@ async def get_offers(
         renda_mensal=customer.renda_mensal,
         eligible_results=eligible_results,
     )
+
+    # offers_served sums the offers actually returned, so an empty response adds zero.
+    attributes = tenant_attributes(tenant_id)
+    metrics.app_metrics.recommendation_requests.add(1, attributes)
+    metrics.app_metrics.offers_served.add(len(offers), attributes)
 
     total_products = len(products)
     eligible_count = len(offers)
