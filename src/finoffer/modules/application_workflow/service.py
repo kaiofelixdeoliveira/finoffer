@@ -5,6 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finoffer.modules.application_workflow.models import Application, ApplicationStatus
 from finoffer.modules.application_workflow.schemas import ApplicationCreate
+from finoffer.modules.audit.models import ActorType
+from finoffer.modules.audit.service import record_audit_event
 from finoffer.modules.customer.service import get_customer
 from finoffer.modules.product_catalog.service import get_product
 from finoffer.shared.outbox import OutboxEvent
@@ -50,10 +52,24 @@ async def create_application(
             "initial_status": ApplicationStatus.PENDING.value,
         },
     )
-    # Both rows share the request transaction: they commit or roll back together (ADR-007).
+    # The application, its outbox row and its audit row share the request transaction:
+    # they commit or roll back together (ADR-007, RFC-005).
     db.add(application)
     db.add(event)
-    await db.flush()
+    await record_audit_event(
+        db,
+        tenant_id=tenant_id,
+        actor_type=ActorType.API,
+        action="application.created",
+        resource_type=AGGREGATE,
+        resource_id=application.id,
+        correlation_id=event_id,
+        details={
+            "to": ApplicationStatus.PENDING.value,
+            "customer_id": str(payload.customer_id),
+            "product_id": str(payload.product_id),
+        },
+    )
     await db.refresh(application)
     return application
 
