@@ -65,7 +65,7 @@ Para qualquer proposta, a sequência `application.created`, `application.process
 ## References
 
 - [initiative-finoffer-mvp.md](_bmad-output/initiative-finoffer-mvp/initiative-finoffer-mvp.md) — R8, FR-12, FR-18
-- [RFC-005](docs/rfc/RFC-005-eventos-de-auditoria.md) — contrato de auditoria (Em revisão)
+- [RFC-005](docs/rfc/RFC-005-eventos-de-auditoria.md) — contrato de auditoria (Aceito)
 - [RFC-003](docs/rfc/RFC-003-observabilidade-e-analytics-produto.md) — observabilidade (Aceito)
 - [RFC-004](docs/rfc/RFC-004-contrato-application-workflow.md) — decisão 4: auditoria das transições é do R8
 - [epic-application-workflow.md](_bmad-output/initiative-finoffer-mvp/tickets/epic-application-workflow/epic-application-workflow.md) — transições a auditar

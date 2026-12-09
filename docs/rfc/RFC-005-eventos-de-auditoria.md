@@ -1,7 +1,8 @@
 # RFC-005 — Eventos de Auditoria
 
-**Status:** Em revisão  
+**Status:** Aceito  
 **Data:** 2026-12-09  
+**Aprovação:** 2026-12-09  
 **Autor:** FinOffer Engineering  
 **Revisores:** —
 
@@ -100,16 +101,18 @@ Adiciona um serviço e uma publicação assíncrona, com risco de perder eventos
 - O claim e a decisão do worker são transações separadas (RFC-004), então cada uma grava seu próprio evento. Uma queda entre as duas deixa `application.processing` sem o evento final até a retomada.
 - Sem router, a trilha só pode ser lida por SQL até alguém autorizar uma API.
 
-## Perguntas Abertas
+## Decisões da Aceitação
 
-1. A auditoria deve ser obrigatória, com falha de gravação desfazendo a transição?
-2. O ator por componente (`api`, `worker`, `system`) é suficiente para o MVP?
-3. O escopo de auditoria do MVP deve ficar só no ciclo de proposta?
-4. Confirma que não haverá router de auditoria neste épico?
+As perguntas abertas foram resolvidas com a recomendação deste RFC:
+
+1. **Auditoria obrigatória:** sim. Uma falha ao gravar o evento desfaz a transição.
+2. **Ator:** por componente (`api`, `worker`, `system`). `actor_id` fica nulo e reservado para o JWT do ADR-010.
+3. **Escopo do MVP:** apenas o ciclo de vida da proposta.
+4. **Router:** não haverá router de auditoria neste épico. Criá-lo exige uma tarefa explícita à parte (AGENTS.md).
 
 ## Recomendação
 
-Aceitar o contrato acima, respondendo "sim" às perguntas 1 a 4. A implementação das stories de auditoria só começa depois da aceitação.
+Aceitar o contrato acima com as decisões da seção anterior. A implementação das stories de auditoria pode começar.
 
 ## Referências
 

@@ -24,7 +24,7 @@ Este épico responde duas perguntas: **o que aconteceu com esta proposta, e quan
 
 **Por que agora:** o ciclo da proposta (R6) está concluído e deixou a auditoria das transições para este épico (RFC-004). A observabilidade foi desenhada no RFC-003, que foi aceito, e as bibliotecas já estão no projeto.
 
-**Pré-requisito:** o contrato da auditoria está no RFC-005, **Em revisão**. Este PRD segue o RFC-005 como proposto e muda se a revisão mudar o contrato.
+**Pré-requisito:** o contrato da auditoria está no RFC-005, **Aceito** em 2026-12-09. Este PRD segue o RFC-005 como aceito.
 
 ---
 
@@ -144,4 +144,4 @@ Sem PII em nenhum rótulo. `tenant_id` como atributo, conforme o RFC-003 §9.
 
 ## Questões em aberto
 
-As quatro perguntas do RFC-005 bloqueiam as stories de auditoria: auditoria obrigatória, ator por componente, escopo só no ciclo de proposta e ausência de router. As stories de observabilidade (AUD-03 e AUD-04) não dependem delas.
+Nenhuma. As quatro perguntas do RFC-005 foram resolvidas na aceitação: auditoria obrigatória, ator por componente, escopo só no ciclo de proposta e ausência de router.
