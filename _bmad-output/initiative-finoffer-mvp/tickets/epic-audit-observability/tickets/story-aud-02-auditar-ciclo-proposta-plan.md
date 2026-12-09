@@ -3,7 +3,7 @@ title: 'AUD-02 — Auditar o ciclo de vida da proposta'
 type: feature
 ticket: 2
 created: '2026-12-09'
-status: built
+status: done
 baseline_revision: '1823c87'
 route: full
 route_source: auto

@@ -3,7 +3,7 @@ title: 'AUD-04 — Métricas operacionais e de negócio'
 type: feature
 ticket: 4
 created: '2026-12-09'
-status: built
+status: done
 baseline_revision: 'ca9452f'
 route: full
 route_source: auto
