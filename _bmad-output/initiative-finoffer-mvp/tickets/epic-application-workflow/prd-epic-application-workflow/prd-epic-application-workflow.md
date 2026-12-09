@@ -24,7 +24,7 @@ O módulo Application Workflow gerencia o ciclo de vida de uma solicitação de 
 
 **Por que agora:** Customer, Product Catalog, Eligibility, Recommendation e Offer Management estão concluídos. O worker reutiliza o engine de eligibility para decidir o resultado, e a oferta recomendada (R4) é a origem natural da solicitação.
 
-**Pré-requisito:** o contrato público está no RFC-004, que ainda está **Em revisão**. Este PRD segue o RFC-004 como proposto e muda se a revisão mudar o contrato.
+**Pré-requisito:** o contrato público está no RFC-004, **Aceito** em 2026-12-09. Este PRD segue o RFC-004 como aceito.
 
 ---
 
@@ -129,4 +129,4 @@ Para cada mensagem:
 
 ## Questões em aberto
 
-As quatro perguntas do RFC-004 bloqueiam a implementação: regra de decisão do worker, nome `/v1/applications` versus `/v1/proposals`, publisher dentro do worker, e responsável pela auditoria das transições.
+Nenhuma. As quatro perguntas do RFC-004 foram resolvidas na aceitação: o worker reavalia a elegibilidade, o recurso fica em `/v1/applications`, o publisher roda dentro do worker, e a auditoria das transições fica com o R8.

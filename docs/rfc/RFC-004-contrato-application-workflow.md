@@ -1,7 +1,8 @@
 # RFC-004 — Contrato de Solicitação e Processamento Assíncrono de Propostas
 
-**Status:** Em revisão  
+**Status:** Aceito  
 **Data:** 2026-12-09  
+**Aprovação:** 2026-12-09  
 **Autor:** FinOffer Engineering  
 **Revisores:** —
 
@@ -106,16 +107,18 @@ Segue o RFC-003 ao pé da letra, mas obriga mudar o prefixo já montado em `main
 - Reavaliar elegibilidade pode rejeitar uma proposta que o cliente via como elegível. Mitigação: o resultado é explicável pelos critérios do engine.
 - Testar SQS sem AWS real exige LocalStack ou mock do cliente `boto3`.
 
-## Perguntas Abertas
+## Decisões da Aceitação
 
-1. A regra de decisão do worker (reavaliar elegibilidade) é a desejada?
-2. Manter `/v1/applications` e `proposal_id` nos eventos, ou renomear para `/v1/proposals`?
-3. O publisher dentro do worker é aceitável para o MVP?
-4. Quem registra a auditoria de cada transição: R6 ou o épico de auditoria (R8)? O módulo `audit` não tem router registrado e o AGENTS.md proíbe adicionar um sem tarefa explícita.
+As perguntas abertas foram resolvidas com a recomendação deste RFC:
+
+1. **Regra de decisão do worker:** o worker reavalia a elegibilidade com `eligibility.engine.evaluate()`. Elegível vira `APPROVED`; não elegível vira `REJECTED`.
+2. **Nome do recurso:** mantém-se `/v1/applications`. O `proposal_id` dos eventos do RFC-003 é o `id` da aplicação.
+3. **Outbox Publisher:** roda como loop dentro do processo do worker no MVP.
+4. **Auditoria das transições:** fica fora de R6 e é tratada pelo épico de auditoria (R8). Esta decisão segue a fronteira já registrada no epic Application Workflow, porque o RFC não trazia uma recomendação explícita para esta pergunta. O módulo `audit` continua sem router registrado.
 
 ## Recomendação
 
-Aceitar o contrato acima, com as quatro perguntas respondidas na revisão. A implementação das stories de R6 só começa depois da aceitação.
+Aceitar o contrato acima com as decisões da seção anterior. A implementação das stories de R6 pode começar.
 
 ## Referências
 
