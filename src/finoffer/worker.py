@@ -5,12 +5,21 @@ Entrypoint: python -m finoffer.worker
 """
 
 import asyncio
+import json
 import logging
 import signal
 
 import structlog
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from finoffer.config import settings
+from finoffer.database import AsyncSessionFactory
+from finoffer.modules.application_workflow.processor import (
+    MalformedMessageError,
+    ProcessOutcome,
+    process_proposal_message,
+)
+from finoffer.shared.outbox_publisher import run_outbox_publisher
 
 logger = structlog.get_logger(__name__)
 
@@ -23,16 +32,21 @@ def _handle_signal(signum: int, frame: object) -> None:
     _shutdown = True
 
 
-async def process_message(message: dict) -> None:  # type: ignore[type-arg]
-    """Process a single SQS message. Must be idempotent."""
-    # TODO: implement proposal processing
-    # 1. Extract correlation_id
-    # 2. Check idempotency
-    # 3. Update application status to PROCESSING
-    # 4. Run business logic
-    # 5. Update status to APPROVED / REJECTED
-    # 6. Write audit event
-    logger.info("message_received", message_id=message.get("MessageId"))
+async def process_message(
+    message: dict,  # type: ignore[type-arg]
+    session_factory: async_sessionmaker[AsyncSession] = AsyncSessionFactory,
+) -> ProcessOutcome:
+    """Process a single SQS message. Idempotent: redelivery never repeats a transition."""
+    try:
+        body = json.loads(message["Body"])
+    except (KeyError, TypeError, json.JSONDecodeError) as exc:
+        raise MalformedMessageError("message body is not valid JSON") from exc
+    if not isinstance(body, dict):
+        raise MalformedMessageError("message body must be a JSON object")
+
+    outcome = await process_proposal_message(session_factory, body)
+    logger.info("message_processed", message_id=message.get("MessageId"), outcome=outcome.value)
+    return outcome
 
 
 async def poll_sqs() -> None:
@@ -85,7 +99,27 @@ async def main() -> None:
             await asyncio.sleep(1)
         return
 
-    await poll_sqs()
+    import boto3
+
+    publisher_sqs = boto3.client(
+        "sqs",
+        region_name=settings.aws_region,
+        endpoint_url=settings.aws_endpoint_url,
+    )
+    # The publisher shares the process with the consumer (RFC-004). It starts only now
+    # that process_message really handles messages; before, the poller would have
+    # deleted every published event without processing it.
+    await asyncio.gather(
+        poll_sqs(),
+        run_outbox_publisher(
+            AsyncSessionFactory,
+            publisher_sqs,
+            settings.sqs_proposal_queue_url,
+            settings.outbox_poll_interval_seconds,
+            settings.outbox_batch_size,
+            lambda: _shutdown,
+        ),
+    )
     logger.info("worker_stopped")
 
 
