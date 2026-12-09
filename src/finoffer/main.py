@@ -14,13 +14,18 @@ from finoffer.modules.eligibility.router import router as eligibility_router
 from finoffer.modules.offer_management.router import router as offer_router
 from finoffer.modules.product_catalog.router import router as catalog_router
 from finoffer.modules.recommendation.router import router as recommendation_router
+from finoffer.shared.request_context import RequestContextMiddleware
+from finoffer.shared.structured_logging import configure_logging
 from finoffer.shared.telemetry import setup_telemetry
+
+configure_logging()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    setup_telemetry()
     yield
+    if _telemetry_provider is not None:
+        _telemetry_provider.shutdown()
     await engine.dispose()
 
 
@@ -39,6 +44,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(RequestContextMiddleware)
+
+# Instrumentation must wrap the app that already exists, and it must be added after the
+# middleware above so the server span is active for the whole request. It must also run
+# before the first request: Starlette caches its middleware stack then, and instrumenting
+# afterwards silently produces no spans.
+_telemetry_provider = setup_telemetry(app, service_name=f"{settings.otel_service_name}-api")
 
 # ── Health ────────────────────────────────────────────────────────────────────
 

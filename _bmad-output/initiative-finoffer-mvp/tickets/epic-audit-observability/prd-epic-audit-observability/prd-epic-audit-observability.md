@@ -67,13 +67,11 @@ Modelo `AuditEvent` (tabela `audit_events`, `TenantBase`) com `occurred_at`, `ac
 
 Com `otel_enabled=true`: auto-instrumentação de FastAPI e SQLAlchemy, exportação OTLP, span manual por mensagem do worker e por rodada do publisher (`batch_size`, `published_count`). Com a flag desligada, nada é ativado. Collector indisponível não impede o startup.
 
-**Correlação.** O RFC-003 §7.1 chama de `correlation_id` o identificador gerado na entrada da requisição HTTP. O `correlation_id` já é, no R6, a chave de idempotência do Outbox (ADR-007, RFC-004, RFC-005), que são documentos aceitos. Para não contradizê-los, este épico chama o identificador de requisição de **`request_id`** (decisão a confirmar na revisão):
+**Correlação.** Os logs da API trazem `trace_id`, `span_id` e `tenant_id`; os do worker trazem `trace_id`, `span_id`, `tenant_id` e o `correlation_id` da mensagem (a chave de idempotência do Outbox, ADR-007, RFC-004, RFC-005). Os identificadores da mensagem só são ligados a logs e spans se forem UUIDs válidos; valores inválidos são omitidos, para que nada arbitrário chegue à telemetria.
 
-- gerado na entrada HTTP, ou aceito do cabeçalho `X-Request-Id` **somente se for um UUID válido**; qualquer outro valor (texto livre, tamanho fora do padrão) é descartado e substituído por um UUID gerado pelo servidor, para que ninguém grave dado pessoal na telemetria pelo cabeçalho, e ligado ao contexto do `structlog`;
-- presente nos logs e nos atributos de span da API;
-- gravado no `payload` do evento de Outbox quando a requisição cria uma proposta, e lido pelo worker para correlacionar seus logs e spans com a requisição de origem.
+**Nenhum identificador de requisição é emitido por este épico.** O RFC-003 §7.1 chama de `correlation_id` o id gerado na entrada HTTP, nome que os documentos aceitos do Outbox já usam para outra coisa. Gerar o id, propagá-lo ao worker, aceitar o `X-Request-Id` do cliente e devolvê-lo na resposta dependem do **ADR-012 (Proposto)** e ficam fora até ele ser aceito.
 
-Logs estruturados trazem `trace_id`, `tenant_id` e `request_id`. Os logs do worker trazem também o `correlation_id` da mensagem.
+Falhas são registradas **dentro** da span em que ocorrem (mensagem do worker e rodada do publisher), com a exceção formatada no JSON, para o log carregar o contexto, e a span é marcada como erro.
 
 ### FR-04 — Métricas operacionais e de negócio (FR-18)
 
@@ -142,11 +140,11 @@ Sem PII em nenhum rótulo. `tenant_id` como atributo, conforme o RFC-003 §9.
 
 11. **Flag desligada:** Given `otel_enabled=false`, Then nada é instrumentado e o app inicia.
 12. **Flag ligada:** Given `otel_enabled=true`, Then FastAPI e SQLAlchemy geram spans (exporter em memória).
-13. **Logs correlacionados:** Given um log da API, Then `trace_id`, `tenant_id` e `request_id` presentes.
+13. **Logs correlacionados:** Given um log da API com um span ativo, Then `trace_id`, `span_id` e `tenant_id` presentes.
 14. **Spans manuais:** Given o worker e o publisher, Then um span por mensagem e por rodada.
-15. **`request_id` até o worker:** Given `POST /v1/applications`, Then o `request_id` está no payload do evento de Outbox e nos logs e spans do worker que processa a proposta.
-16. **`request_id` na entrada:** Given o cabeçalho `X-Request-Id` com um UUID válido, Then ele é reaproveitado; sem o cabeçalho, um novo é gerado.
-17. **`request_id` inválido:** Given o cabeçalho `X-Request-Id` com texto livre (por exemplo, um CPF ou um nome), Then o valor é descartado, um UUID novo é gerado e o valor original não aparece em logs, spans nem no payload do Outbox.
+15. **Sem valor do cliente na telemetria:** Given o cabeçalho `X-Request-Id` com qualquer valor, Then ele não aparece em logs, spans nem na resposta.
+16. **Identificadores da mensagem validados:** Given uma mensagem com `tenant_id` ou `correlation_id` que não é UUID, Then o valor é omitido de logs e spans.
+17. **Falhas com contexto:** Given uma mensagem do worker ou uma rodada do publisher que falha, Then o log de erro sai dentro da span, com `trace_id`, `span_id` e a exceção formatada, e a span fica marcada como erro.
 
 ### AUD-04 — Métricas
 

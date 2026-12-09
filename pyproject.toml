@@ -24,7 +24,7 @@ dependencies = [
     # Observability
     "opentelemetry-sdk>=1.28",
     "opentelemetry-instrumentation-fastapi>=0.49b0",
-    "opentelemetry-instrumentation-sqlalchemy>=0.49b0",
+    "opentelemetry-instrumentation-sqlalchemy>=0.67b1",  # first release that supports SQLAlchemy 2.1
     "opentelemetry-exporter-otlp-proto-grpc>=1.28",
     # Logging
     "structlog>=24.4",

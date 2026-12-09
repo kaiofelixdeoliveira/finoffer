@@ -8,9 +8,11 @@ import asyncio
 import json
 import logging
 import signal
+import uuid
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from structlog.contextvars import bound_contextvars
 
 from finoffer.config import settings
 from finoffer.database import AsyncSessionFactory
@@ -20,6 +22,8 @@ from finoffer.modules.application_workflow.processor import (
     process_proposal_message,
 )
 from finoffer.shared.outbox_publisher import run_outbox_publisher
+from finoffer.shared.structured_logging import configure_logging
+from finoffer.shared.telemetry import setup_telemetry, tracer
 
 logger = structlog.get_logger(__name__)
 
@@ -37,16 +41,57 @@ async def process_message(
     session_factory: async_sessionmaker[AsyncSession] = AsyncSessionFactory,
 ) -> ProcessOutcome:
     """Process a single SQS message. Idempotent: redelivery never repeats a transition."""
+    message_id = message.get("MessageId")
+    # The span opens before the message is parsed, so even a malformed delivery has a span
+    # and its logs carry trace_id and span_id.
+    with tracer.start_as_current_span("worker.process_message") as span:
+        span.set_attributes(_message_attributes(message))
+        body = _parse_body(message)
+
+        # Bound to logs and spans only if they are real UUIDs: an arbitrary value in a
+        # malformed message must not reach telemetry. Invalid values are simply omitted.
+        context = {
+            key: value
+            for key in ("correlation_id", "tenant_id")
+            if (value := _uuid_or_none(body.get(key)))
+        }
+        span.set_attributes(context)
+
+        with bound_contextvars(**context):
+            try:
+                outcome = await process_proposal_message(session_factory, body)
+            except Exception:
+                # Logged here, inside the scope, so the failure carries correlation_id,
+                # tenant_id, trace_id and span_id. The poller only decides what to do next.
+                logger.exception("message_processing_failed", message_id=message_id)
+                raise
+            span.set_attribute("outcome", outcome.value)
+            logger.info("message_processed", message_id=message_id, outcome=outcome.value)
+            return outcome
+
+
+def _parse_body(message: dict) -> dict:  # type: ignore[type-arg]
     try:
         body = json.loads(message["Body"])
     except (KeyError, TypeError, json.JSONDecodeError) as exc:
+        logger.warning("message_malformed", message_id=message.get("MessageId"))
         raise MalformedMessageError("message body is not valid JSON") from exc
     if not isinstance(body, dict):
+        logger.warning("message_malformed", message_id=message.get("MessageId"))
         raise MalformedMessageError("message body must be a JSON object")
+    return body
 
-    outcome = await process_proposal_message(session_factory, body)
-    logger.info("message_processed", message_id=message.get("MessageId"), outcome=outcome.value)
-    return outcome
+
+def _uuid_or_none(value: object) -> str | None:
+    try:
+        return str(uuid.UUID(str(value)))
+    except ValueError:
+        return None
+
+
+def _message_attributes(message: dict) -> dict[str, str]:  # type: ignore[type-arg]
+    message_id = message.get("MessageId")
+    return {"message_id": str(message_id)} if message_id else {}
 
 
 async def poll_sqs() -> None:
@@ -82,7 +127,8 @@ async def poll_sqs() -> None:
                         ReceiptHandle=msg["ReceiptHandle"],
                     )
                 except Exception:
-                    logger.exception("message_processing_failed", message_id=msg.get("MessageId"))
+                    # The failure was already logged with its full context in process_message.
+                    logger.warning("message_left_on_queue", message_id=msg.get("MessageId"))
 
         except Exception:
             logger.exception("sqs_poll_failed")
@@ -92,11 +138,15 @@ async def poll_sqs() -> None:
 async def main() -> None:
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
+    configure_logging()
+    provider = setup_telemetry(service_name=f"{settings.otel_service_name}-worker")
 
     if not settings.sqs_proposal_queue_url:
         logger.warning("sqs_queue_not_configured_running_in_noop_mode")
         while not _shutdown:
             await asyncio.sleep(1)
+        if provider is not None:
+            provider.shutdown()
         return
 
     import boto3
@@ -120,6 +170,8 @@ async def main() -> None:
             lambda: _shutdown,
         ),
     )
+    if provider is not None:
+        provider.shutdown()
     logger.info("worker_stopped")
 
 

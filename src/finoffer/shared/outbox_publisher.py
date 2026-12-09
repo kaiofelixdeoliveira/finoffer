@@ -13,10 +13,13 @@ from datetime import UTC, datetime
 from typing import Protocol
 
 import structlog
+from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from finoffer.shared.outbox import OutboxEvent, OutboxStatus
+from finoffer.shared.telemetry import tracer
 
 logger = structlog.get_logger(__name__)
 
@@ -62,6 +65,7 @@ async def publish_pending(
         .with_for_update(skip_locked=True)
     )
     published = 0
+    failed = 0
     for event in result.scalars().all():
         try:
             await asyncio.to_thread(
@@ -69,12 +73,19 @@ async def publish_pending(
                 QueueUrl=queue_url,
                 MessageBody=build_message_body(event),
             )
-        except Exception:
+        except Exception as exc:
             logger.exception("outbox_publish_failed", event_id=str(event.id))
+            # The round carries on, but its span must not be exported as a clean success.
+            span = trace.get_current_span()
+            span.record_exception(exc)
+            span.set_status(Status(StatusCode.ERROR))
+            failed += 1
             continue
         event.status = OutboxStatus.PUBLISHED.value
         event.published_at = datetime.now(UTC)
         published += 1
+    if failed:
+        trace.get_current_span().set_attribute("failed_count", failed)
     return published
 
 
@@ -87,12 +98,18 @@ async def run_outbox_publisher(
     should_stop: Callable[[], bool],
 ) -> None:
     while not should_stop():
-        try:
-            async with session_factory() as session:
-                count = await publish_pending(session, sqs, queue_url, batch_size)
-                await session.commit()
-            if count:
-                logger.info("outbox_published", count=count)
-        except Exception:
-            logger.exception("outbox_publisher_round_failed")
+        with tracer.start_as_current_span("outbox.publish") as span:
+            try:
+                async with session_factory() as session:
+                    count = await publish_pending(session, sqs, queue_url, batch_size)
+                    await session.commit()
+                span.set_attribute("batch_size", batch_size)
+                span.set_attribute("published_count", count)
+                if count:
+                    logger.info("outbox_published", count=count)
+            except Exception as exc:
+                # Handled inside the span so the log carries trace_id and span_id.
+                span.record_exception(exc)
+                span.set_status(Status(StatusCode.ERROR))
+                logger.exception("outbox_publisher_round_failed")
         await asyncio.sleep(interval_seconds)
