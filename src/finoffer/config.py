@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,8 +35,8 @@ class Settings(BaseSettings):
     sqs_dlq_url: str = ""
 
     # Outbox Publisher
-    outbox_poll_interval_seconds: int = 5
-    outbox_batch_size: int = 10
+    outbox_poll_interval_seconds: int = Field(default=5, ge=1)
+    outbox_batch_size: int = Field(default=10, ge=1)
 
     # LLM (RFC-002)
     anthropic_api_key: SecretStr = SecretStr("")
