@@ -151,9 +151,14 @@ async def test_logs_inside_a_span_carry_trace_and_span_ids(
 @pytest.fixture
 def telemetry_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(settings, "otel_enabled", True)
+    # Starlette caches the middleware stack on the first request, and instrumenting after that
+    # does nothing. Other test modules have already served requests through real_app, so reset
+    # the cache here. Production is unaffected: main.py instruments at import, before any request.
+    real_app.middleware_stack = None
     yield
     SQLAlchemyInstrumentor().uninstrument()
     FastAPIInstrumentor.uninstrument_app(real_app)
+    real_app.middleware_stack = None
 
 
 def test_nothing_is_instrumented_when_the_flag_is_off(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -47,7 +47,9 @@ app.add_middleware(
 app.add_middleware(RequestContextMiddleware)
 
 # Instrumentation must wrap the app that already exists, and it must be added after the
-# middleware above so the server span is active for the whole request.
+# middleware above so the server span is active for the whole request. It must also run
+# before the first request: Starlette caches its middleware stack then, and instrumenting
+# afterwards silently produces no spans.
 _telemetry_provider = setup_telemetry(app, service_name=f"{settings.otel_service_name}-api")
 
 # ── Health ────────────────────────────────────────────────────────────────────
