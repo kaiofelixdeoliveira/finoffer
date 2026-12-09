@@ -3,7 +3,7 @@ title: 'AUD-05 — Hardening: tenant isolation, trilha completa e ausência de P
 type: feature
 ticket: 5
 created: '2026-12-09'
-status: built
+status: done
 baseline_revision: '61972b3'
 route: oneshot
 route_source: auto

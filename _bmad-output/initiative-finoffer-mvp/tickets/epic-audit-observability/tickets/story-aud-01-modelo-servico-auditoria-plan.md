@@ -3,7 +3,7 @@ title: 'AUD-01 — Modelo e serviço de auditoria'
 type: feature
 ticket: 1
 created: '2026-12-09'
-status: built
+status: done
 baseline_revision: '488d7fa'
 route: full
 route_source: auto

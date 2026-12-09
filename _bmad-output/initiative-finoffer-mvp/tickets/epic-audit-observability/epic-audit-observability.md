@@ -13,7 +13,7 @@ sources:
 companions:
   - _bmad-output/initiative-finoffer-mvp/tickets/epic-audit-observability/prd-epic-audit-observability/prd-epic-audit-observability.md
 refined: true
-status: planned
+status: done
 risk: medium
 ---
 

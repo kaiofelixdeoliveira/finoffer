@@ -3,7 +3,7 @@ title: 'AUD-03 — Fundação de observabilidade (OpenTelemetry)'
 type: feature
 ticket: 3
 created: '2026-12-09'
-status: built
+status: done
 baseline_revision: 'a383f92'
 route: full
 route_source: auto
