@@ -11,6 +11,7 @@ sources:
 companions:
   - _bmad-output/initiative-finoffer-mvp/tickets/epic-eligibility/prd-epic-eligibility/prd-epic-eligibility.md
 refined: false
+status: done
 risk: medium
 ---
 

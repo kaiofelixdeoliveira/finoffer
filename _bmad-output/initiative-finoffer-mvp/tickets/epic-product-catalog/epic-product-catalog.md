@@ -13,6 +13,7 @@ sources:
 companions:
   - _bmad-output/initiative-finoffer-mvp/tickets/epic-product-catalog/prd-epic-product-catalog/prd-epic-product-catalog.md
 refined: true
+status: done
 risk: low
 ---
 
