@@ -65,7 +65,7 @@ Solicitação e processamento assíncrono de propostas. O cliente solicita uma p
 
 - [initiative-finoffer-mvp.md](_bmad-output/initiative-finoffer-mvp/initiative-finoffer-mvp.md) — R6, FR-09, FR-10, FR-11
 - [ADR-007](docs/adr/ADR-007-outbox-pattern.md) — Outbox Pattern
-- [RFC-004](docs/rfc/RFC-004-contrato-application-workflow.md) — contrato (Em revisão)
+- [RFC-004](docs/rfc/RFC-004-contrato-application-workflow.md) — contrato (Aceito)
 - [RFC-003](docs/rfc/RFC-003-observabilidade-e-analytics-produto.md) — eventos `proposal_submitted` e `proposal_status_changed`
 - [epic-eligibility.md](_bmad-output/initiative-finoffer-mvp/tickets/epic-eligibility/epic-eligibility.md) — engine usado pelo worker
 
