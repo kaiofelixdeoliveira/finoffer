@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from finoffer.modules.application_workflow.models import Application
 from finoffer.modules.application_workflow.processor import ProcessOutcome
+from finoffer.modules.audit.models import AuditEvent
 from finoffer.modules.customer.models import Customer
 from finoffer.modules.product_catalog.models import Product
 from finoffer.shared.outbox import OutboxEvent
@@ -77,3 +78,15 @@ async def test_concurrent_workers_make_a_single_final_transition(pg_engine: Asyn
             await check.execute(select(Application.status).where(Application.id == application_id))
         ).scalar_one()
     assert status == "APPROVED"
+    # Concurrent duplicates must not duplicate the audit trail either.
+    async with factory() as check:
+        actions = (
+            (
+                await check.execute(
+                    select(AuditEvent.action).where(AuditEvent.resource_id == application_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert sorted(actions) == ["application.approved", "application.processing"]
