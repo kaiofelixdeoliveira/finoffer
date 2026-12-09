@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from finoffer.shared.outbox import OutboxEvent, OutboxStatus
+from finoffer.shared.telemetry import tracer
 
 logger = structlog.get_logger(__name__)
 
@@ -88,9 +89,12 @@ async def run_outbox_publisher(
 ) -> None:
     while not should_stop():
         try:
-            async with session_factory() as session:
-                count = await publish_pending(session, sqs, queue_url, batch_size)
-                await session.commit()
+            with tracer.start_as_current_span("outbox.publish") as span:
+                async with session_factory() as session:
+                    count = await publish_pending(session, sqs, queue_url, batch_size)
+                    await session.commit()
+                span.set_attribute("batch_size", batch_size)
+                span.set_attribute("published_count", count)
             if count:
                 logger.info("outbox_published", count=count)
         except Exception:

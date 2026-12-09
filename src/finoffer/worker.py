@@ -11,6 +11,7 @@ import signal
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from structlog.contextvars import bound_contextvars
 
 from finoffer.config import settings
 from finoffer.database import AsyncSessionFactory
@@ -20,6 +21,9 @@ from finoffer.modules.application_workflow.processor import (
     process_proposal_message,
 )
 from finoffer.shared.outbox_publisher import run_outbox_publisher
+from finoffer.shared.request_context import sanitize_request_id
+from finoffer.shared.structured_logging import configure_logging
+from finoffer.shared.telemetry import setup_telemetry, tracer
 
 logger = structlog.get_logger(__name__)
 
@@ -44,9 +48,32 @@ async def process_message(
     if not isinstance(body, dict):
         raise MalformedMessageError("message body must be a JSON object")
 
-    outcome = await process_proposal_message(session_factory, body)
-    logger.info("message_processed", message_id=message.get("MessageId"), outcome=outcome.value)
-    return outcome
+    payload = body.get("payload")
+    request_id = payload.get("request_id") if isinstance(payload, dict) else None
+    context = {
+        "correlation_id": body.get("correlation_id"),
+        "tenant_id": body.get("tenant_id"),
+        # Set by the API at ingress; kept only if it is still a canonical UUID.
+        "request_id": request_id
+        if isinstance(request_id, str) and sanitize_request_id(request_id) == request_id
+        else None,
+    }
+    context = {key: str(value) for key, value in context.items() if value}
+
+    with (
+        bound_contextvars(**context),
+        tracer.start_as_current_span("worker.process_message") as span,
+    ):
+        span.set_attributes({**context, **_message_attributes(message)})
+        outcome = await process_proposal_message(session_factory, body)
+        span.set_attribute("outcome", outcome.value)
+        logger.info("message_processed", message_id=message.get("MessageId"), outcome=outcome.value)
+        return outcome
+
+
+def _message_attributes(message: dict) -> dict[str, str]:  # type: ignore[type-arg]
+    message_id = message.get("MessageId")
+    return {"message_id": str(message_id)} if message_id else {}
 
 
 async def poll_sqs() -> None:
@@ -92,11 +119,15 @@ async def poll_sqs() -> None:
 async def main() -> None:
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
+    configure_logging()
+    provider = setup_telemetry(service_name=f"{settings.otel_service_name}-worker")
 
     if not settings.sqs_proposal_queue_url:
         logger.warning("sqs_queue_not_configured_running_in_noop_mode")
         while not _shutdown:
             await asyncio.sleep(1)
+        if provider is not None:
+            provider.shutdown()
         return
 
     import boto3
@@ -120,6 +151,8 @@ async def main() -> None:
             lambda: _shutdown,
         ),
     )
+    if provider is not None:
+        provider.shutdown()
     logger.info("worker_stopped")
 
 
