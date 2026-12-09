@@ -3,7 +3,7 @@ title: 'APP-01 — Solicitar proposta e consultar status'
 type: feature
 ticket: 1
 created: '2026-12-09'
-status: built
+status: done
 baseline_revision: '4e75e80'
 route: full
 route_source: auto

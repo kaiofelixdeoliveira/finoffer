@@ -13,7 +13,7 @@ sources:
 companions:
   - _bmad-output/initiative-finoffer-mvp/tickets/epic-application-workflow/prd-epic-application-workflow/prd-epic-application-workflow.md
 refined: true
-status: planned
+status: done
 risk: high
 ---
 
