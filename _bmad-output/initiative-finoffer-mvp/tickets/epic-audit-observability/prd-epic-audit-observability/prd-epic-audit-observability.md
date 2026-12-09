@@ -36,7 +36,7 @@ Este épico responde duas perguntas: **o que aconteceu com esta proposta, e quan
 - **`pyproject.toml`:** `opentelemetry-sdk`, instrumentação de FastAPI e SQLAlchemy, exportador OTLP gRPC, `structlog`.
 - **Logs estruturados:** `structlog` já é usado no worker e no processador de propostas.
 - **Transições auditáveis:** `application_workflow/service.py` (criação) e `application_workflow/processor.py` (claim e decisão).
-- **`correlation_id`:** é o `id` da linha de Outbox (ADR-007, RFC-004) e viaja na mensagem SQS.
+- **`correlation_id`:** é o `id` da linha de Outbox (ADR-007, RFC-004, RFC-005). É a chave de idempotência do worker e viaja na mensagem SQS. **Não é** o identificador de requisição do RFC-003 (ver FR-03).
 
 ### Não existe
 
@@ -65,20 +65,45 @@ Modelo `AuditEvent` (tabela `audit_events`, `TenantBase`) com `occurred_at`, `ac
 
 ### FR-03 — Fundação de observabilidade (FR-18)
 
-Com `otel_enabled=true`: auto-instrumentação de FastAPI e SQLAlchemy, exportação OTLP, span manual por mensagem do worker e por rodada do publisher (`batch_size`, `published_count`). Logs estruturados com `trace_id`, `tenant_id` e `correlation_id`. Com a flag desligada, nada é ativado. Collector indisponível não impede o startup.
+Com `otel_enabled=true`: auto-instrumentação de FastAPI e SQLAlchemy, exportação OTLP, span manual por mensagem do worker e por rodada do publisher (`batch_size`, `published_count`). Com a flag desligada, nada é ativado. Collector indisponível não impede o startup.
+
+**Correlação.** O RFC-003 §7.1 chama de `correlation_id` o identificador gerado na entrada da requisição HTTP. O `correlation_id` já é, no R6, a chave de idempotência do Outbox (ADR-007, RFC-004, RFC-005), que são documentos aceitos. Para não contradizê-los, este épico chama o identificador de requisição de **`request_id`** (decisão a confirmar na revisão):
+
+- gerado na entrada HTTP (ou aceito do cabeçalho `X-Request-Id`) e ligado ao contexto do `structlog`;
+- presente nos logs e nos atributos de span da API;
+- gravado no `payload` do evento de Outbox quando a requisição cria uma proposta, e lido pelo worker para correlacionar seus logs e spans com a requisição de origem.
+
+Logs estruturados trazem `trace_id`, `tenant_id` e `request_id`. Os logs do worker trazem também o `correlation_id` da mensagem.
 
 ### FR-04 — Métricas operacionais e de negócio (FR-18)
+
+**Operacionais** (RFC-003 §7.2, dashboards de API e de Worker):
+
+| Métrica | Tipo | Origem |
+|---|---|---|
+| Requisições por segundo, taxa de erros 4xx/5xx e latência p50/p95/p99 | Counter e Histogram | Auto-instrumentação do FastAPI, com `MeterProvider` configurado |
+| Conexões abertas no pool do banco | Observable gauge | Pool do engine SQLAlchemy |
+| Mensagens processadas | Counter | Worker |
+| Mensagens com falha | Counter | Worker |
+| Eventos de Outbox publicados | Counter | Publisher |
+| Eventos de Outbox pendentes | Observable gauge | Publisher |
+| Atraso do Outbox (idade do evento pendente mais antigo, em segundos) | Observable gauge | Publisher |
+
+**De negócio:**
 
 | Métrica | Tipo | Origem |
 |---|---|---|
 | Propostas solicitadas | Counter | API |
 | Propostas processadas, por resultado | Counter | Worker |
 | Latência de processamento da proposta | Histogram | Worker |
-| Eventos de Outbox publicados | Counter | Publisher |
-| Eventos de Outbox pendentes | Observable gauge | Publisher |
-| Ofertas servidas | Counter | Recommendation |
+| Requisições de recomendação | Counter | Recommendation |
+| Ofertas servidas (soma do número de ofertas devolvidas) | Counter | Recommendation |
+
+`ofertas servidas` aumenta pelo **número de ofertas devolvidas** em cada resposta, então uma resposta vazia soma zero. As requisições de recomendação são contadas à parte.
 
 Sem PII em nenhum rótulo. `tenant_id` como atributo, conforme o RFC-003 §9.
+
+**Fora deste épico (infraestrutura):** backlog, idade da mensagem mais antiga e DLQ do SQS (métricas nativas do CloudWatch), disponibilidade/uptime (Synthetics ou health check), dashboard do AI Assistant (R7), e os próprios dashboards e alarmes do CloudWatch.
 
 ---
 
@@ -117,21 +142,27 @@ Sem PII em nenhum rótulo. `tenant_id` como atributo, conforme o RFC-003 §9.
 
 11. **Flag desligada:** Given `otel_enabled=false`, Then nada é instrumentado e o app inicia.
 12. **Flag ligada:** Given `otel_enabled=true`, Then FastAPI e SQLAlchemy geram spans (exporter em memória).
-13. **Logs correlacionados:** Given um log, Then `trace_id`, `tenant_id` e `correlation_id` presentes.
+13. **Logs correlacionados:** Given um log da API, Then `trace_id`, `tenant_id` e `request_id` presentes.
 14. **Spans manuais:** Given o worker e o publisher, Then um span por mensagem e por rodada.
+15. **`request_id` até o worker:** Given `POST /v1/applications`, Then o `request_id` está no payload do evento de Outbox e nos logs e spans do worker que processa a proposta.
+16. **`request_id` na entrada:** Given o cabeçalho `X-Request-Id`, Then ele é reaproveitado; sem o cabeçalho, um novo é gerado.
 
 ### AUD-04 — Métricas
 
-15. **Contadores:** Given propostas solicitadas e processadas, Then os contadores refletem os resultados.
-16. **Latência e Outbox:** Given o processamento, Then o histograma e o gauge de pendentes têm valores.
-17. **Flag desligada:** Given `otel_enabled=false`, Then registrar métricas é no-op.
+17. **HTTP:** Given requisições com sucesso, 4xx e 5xx, Then as métricas do FastAPI registram taxa, erros e latência (reader em memória).
+18. **Worker:** Given mensagens processadas e uma com falha, Then os contadores de processadas e de falha refletem os valores.
+19. **Contadores de negócio:** Given propostas solicitadas e processadas, Then os contadores refletem os resultados.
+20. **Latência e Outbox:** Given o processamento, Then o histograma, o gauge de pendentes e o de atraso têm valores.
+21. **Pool do banco:** Given um engine com pool, Then o gauge de conexões abertas reflete o pool.
+22. **Ofertas:** Given `GET /v1/offers` com 3 ofertas e outro com 0, Then `ofertas servidas` soma 3 e as requisições de recomendação somam 2.
+23. **Flag desligada:** Given `otel_enabled=false`, Then registrar métricas é no-op.
 
 ### AUD-05 — Hardening
 
-18. **Tenant isolation** na trilha de auditoria.
-19. **Trilha completa:** Given uma proposta aprovada, Then `created`, `processing` e `approved` nessa ordem.
-20. **Sem PII** em `details`, atributos de span e rótulos de métrica.
-21. **Router ausente:** Given `main.py`, Then `/v1/audit` não existe.
+24. **Tenant isolation** na trilha de auditoria.
+25. **Trilha completa:** Given uma proposta aprovada, Then `created`, `processing` e `approved` nessa ordem.
+26. **Sem PII** em `details`, atributos de span e rótulos de métrica.
+27. **Router ausente:** Given `main.py`, Then `/v1/audit` não existe.
 
 ---
 
@@ -139,6 +170,7 @@ Sem PII em nenhum rótulo. `tenant_id` como atributo, conforme o RFC-003 §9.
 
 - Sem router de auditoria.
 - Sem infraestrutura AWS (sidecar OTEL, dashboards, alarmes, Terraform).
+- Sem métricas nativas do SQS (backlog, idade da mensagem, DLQ), uptime e dashboards ou alarmes do CloudWatch.
 - Sem pipeline analítico S3/Athena, que o RFC-003 chama de Fase 2 e que hoje não tem épico.
 - Sem auditoria de módulos além do ciclo de proposta.
 

@@ -19,20 +19,23 @@ unknown: ""
 
 ## Description
 
-Métricas OpenTelemetry: propostas solicitadas e processadas por resultado, latência de processamento, eventos de Outbox publicados e pendentes, e ofertas servidas. Sem PII nos rótulos; `tenant_id` como atributo conforme o RFC-003.
+Métricas OpenTelemetry. Operacionais (RFC-003 §7.2): taxa, erros e latência HTTP, conexões do pool do banco, mensagens do worker processadas e com falha, e Outbox publicado, pendente e atraso. De negócio: propostas solicitadas e processadas por resultado, latência de processamento, requisições de recomendação e ofertas servidas. Sem PII nos rótulos; `tenant_id` como atributo conforme o RFC-003.
 
 ## Verify
 
-Os contadores, o histograma e o gauge refletem as operações (reader em memória); sem PII nos rótulos; com `otel_enabled=false` registrar métrica é no-op; `make test`, `make lint`, `make typecheck` passam.
+As métricas HTTP, do worker, do Outbox, do pool e de negócio refletem as operações (reader em memória); sem PII nos rótulos; com `otel_enabled=false` registrar métrica é no-op; `make test`, `make lint`, `make typecheck` passam.
 
 ## Requirements
 
-1. **Contadores** (FR-18): propostas solicitadas e processadas, então os contadores refletem os resultados.
-2. **Latência**: processamento de uma proposta, então o histograma recebe um valor.
-3. **Outbox**: eventos publicados e pendentes, então o contador e o gauge refletem o estado.
-4. **Ofertas servidas**: `GET /v1/offers`, então o contador aumenta.
-5. **Sem PII**: nenhum rótulo com dado pessoal.
-6. **Flag desligada**: registrar métrica é no-op.
+1. **HTTP** (FR-18): requisições com sucesso, 4xx e 5xx, então taxa, erros e latência são registrados.
+2. **Worker**: mensagens processadas e uma com falha, então os contadores de processadas e de falha refletem os valores.
+3. **Contadores de negócio**: propostas solicitadas e processadas por resultado, então os contadores refletem os resultados.
+4. **Latência**: processamento de uma proposta, então o histograma recebe um valor.
+5. **Outbox**: eventos publicados, pendentes e idade do mais antigo, então o contador e os gauges refletem o estado.
+6. **Pool do banco**: engine com pool, então o gauge de conexões abertas reflete o pool.
+7. **Ofertas servidas**: `GET /v1/offers` com 3 ofertas e outro com 0, então `ofertas servidas` soma 3 e as requisições de recomendação somam 2.
+8. **Sem PII**: nenhum rótulo com dado pessoal.
+9. **Flag desligada**: registrar métrica é no-op.
 
 ## Constraints
 
