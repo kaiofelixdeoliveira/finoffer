@@ -73,6 +73,7 @@ async def test_create_returns_202_pending_and_outbox_event(
     assert events[0].status == "PENDING"
     assert events[0].tenant_id == TEST_TENANT_ID
     assert events[0].payload["proposal_id"] == body["id"]
+    assert events[0].payload["correlation_id"] == str(events[0].id)
     assert events[0].payload["initial_status"] == "PENDING"
 
 

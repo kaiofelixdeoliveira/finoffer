@@ -31,11 +31,16 @@ async def create_application(
         recommendation_id=payload.recommendation_id,
         status=ApplicationStatus.PENDING.value,
     )
+    # The outbox row id doubles as correlation_id: stable across publisher retries,
+    # so the worker can deduplicate redelivered messages (ADR-007, RFC-004).
+    event_id = uuid.uuid4()
     event = OutboxEvent(
+        id=event_id,
         tenant_id=tenant_id,
         aggregate=AGGREGATE,
         event_type=EVENT_SUBMITTED,
         payload={
+            "correlation_id": str(event_id),
             "proposal_id": str(application.id),
             "customer_id": str(payload.customer_id),
             "product_id": str(payload.product_id),
