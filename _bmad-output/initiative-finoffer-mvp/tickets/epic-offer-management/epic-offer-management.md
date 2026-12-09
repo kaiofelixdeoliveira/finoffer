@@ -12,7 +12,7 @@ sources:
 companions:
   - _bmad-output/initiative-finoffer-mvp/tickets/epic-offer-management/prd-epic-offer-management/prd-epic-offer-management.md
 refined: true
-status: planned
+status: done
 risk: medium
 ---
 
