@@ -11,6 +11,8 @@ import signal
 import structlog
 
 from finoffer.config import settings
+from finoffer.database import AsyncSessionFactory
+from finoffer.shared.outbox_publisher import run_outbox_publisher
 
 logger = structlog.get_logger(__name__)
 
@@ -49,7 +51,10 @@ async def poll_sqs() -> None:
 
     while not _shutdown:
         try:
-            response = sqs.receive_message(
+            # boto3 is blocking: run it in a thread so the event loop (and the
+            # outbox publisher sharing it) is not stalled by the 20s long poll.
+            response = await asyncio.to_thread(
+                sqs.receive_message,
                 QueueUrl=settings.sqs_proposal_queue_url,
                 MaxNumberOfMessages=10,
                 WaitTimeSeconds=20,  # long polling
@@ -59,7 +64,8 @@ async def poll_sqs() -> None:
             for msg in messages:
                 try:
                     await process_message(msg)
-                    sqs.delete_message(
+                    await asyncio.to_thread(
+                        sqs.delete_message,
                         QueueUrl=settings.sqs_proposal_queue_url,
                         ReceiptHandle=msg["ReceiptHandle"],
                     )
@@ -81,7 +87,24 @@ async def main() -> None:
             await asyncio.sleep(1)
         return
 
-    await poll_sqs()
+    import boto3
+
+    sqs = boto3.client(
+        "sqs",
+        region_name=settings.aws_region,
+        endpoint_url=settings.aws_endpoint_url,
+    )
+    await asyncio.gather(
+        poll_sqs(),
+        run_outbox_publisher(
+            AsyncSessionFactory,
+            sqs,
+            settings.sqs_proposal_queue_url,
+            settings.outbox_poll_interval_seconds,
+            settings.outbox_batch_size,
+            lambda: _shutdown,
+        ),
+    )
     logger.info("worker_stopped")
 
 
