@@ -14,15 +14,16 @@ Dois documentos aceitos usam o nome `correlation_id` para coisas diferentes:
 
 No Application Workflow (R6) o segundo significado já está implementado. Não é possível usar o mesmo nome para os dois sem quebrar a idempotência ou a correlação de requisição.
 
-O AUD-03 entregou apenas a parte que o RFC-003 cobre sem ambiguidade: um identificador **gerado no servidor** na entrada HTTP, ligado aos logs e às spans da API, com o nome `request_id`. A propagação ao worker e o tratamento do cabeçalho do cliente dependem desta decisão e **não foram implementados**.
+O AUD-03 **não emite nenhum identificador de requisição**: emitir um `request_id` próprio seria divergir do nome que o RFC-003 usa, e emitir `correlation_id` aumentaria a ambiguidade. Os logs da API trazem `trace_id`, `span_id` e `tenant_id`, e os do worker `trace_id`, `span_id`, `tenant_id` e o `correlation_id` da mensagem. A geração do id, a propagação ao worker e o tratamento do cabeçalho do cliente dependem desta decisão e **não foram implementados**.
 
 ## Decisão proposta
 
 1. **Dois identificadores distintos.** `correlation_id` continua sendo a chave de idempotência (id da linha de Outbox). `request_id` é o identificador de correlação de requisição do RFC-003 §7.1.
-2. **Propagação ao worker pelo payload do evento de Outbox**, no campo `request_id`. O worker o coloca nos logs e nas spans da mensagem, ao lado do `correlation_id`.
-3. **Cabeçalho `X-Request-Id`.** A API aceita o valor enviado pelo cliente **somente se for um UUID canônico**; qualquer outro valor é descartado e substituído por um UUID gerado. O valor adotado é devolvido no cabeçalho `X-Request-Id` da resposta.
+2. **Gerar um `request_id` no servidor** na entrada HTTP e ligá-lo aos logs e à span do servidor.
+3. **Propagação ao worker pelo payload do evento de Outbox**, no campo `request_id`. O worker o coloca nos logs e nas spans da mensagem, ao lado do `correlation_id`.
+4. **Cabeçalho `X-Request-Id`.** A API aceita o valor enviado pelo cliente **somente se for um UUID canônico**; qualquer outro valor é descartado e substituído por um UUID gerado. O valor adotado é devolvido no cabeçalho `X-Request-Id` da resposta.
 
-A regra do item 3 existe porque um valor livre enviado pelo cliente e gravado em logs, spans e eventos permitiria colocar dado pessoal (um CPF, um nome) na telemetria.
+A regra do item 4 existe porque um valor livre enviado pelo cliente e gravado em logs, spans e eventos permitiria colocar dado pessoal (um CPF, um nome) na telemetria.
 
 ## Alternativas Consideradas
 
@@ -32,15 +33,16 @@ A regra do item 3 existe porque um valor livre enviado pelo cliente e gravado em
 | B. Reusar `correlation_id` para as duas coisas | Segue o RFC-003 ao pé da letra | Quebra a idempotência do worker (RFC-004) | Rejeitada |
 | C. Propagar por atributo de mensagem SQS | É o que o RFC-003 cita | O publisher envia só o corpo; exige mudar o publisher e a mensagem | Rejeitada para o MVP |
 | D. Não propagar ao worker | Nenhuma mudança de contrato | Sem correlação entre a requisição e o processamento assíncrono | Estado atual, até a decisão |
-| E. Ignorar sempre o `X-Request-Id` do cliente | Elimina o risco de dado pessoal | Perde a correlação com o sistema do cliente | Alternativa ao item 3 |
+| E. Ignorar sempre o `X-Request-Id` do cliente | Elimina o risco de dado pessoal | Perde a correlação com o sistema do cliente | Alternativa ao item 4 |
 
 ## Consequências
 
 Se aceita:
 
+- A API passa a gerar e emitir `request_id` em logs e spans.
 - O payload do evento `proposal_submitted` ganha o campo `request_id`. É uma mudança de contrato entre a API e o worker.
 - A API passa a devolver `X-Request-Id`, uma mudança pequena no contrato público.
-- O trabalho restante é pequeno: gravar o `request_id` no payload, lê-lo no worker e tratar o cabeçalho, com os testes que hoje afirmam a ausência desse comportamento passando a afirmar sua presença.
+- O trabalho restante é pequeno: um middleware que gera o id, gravá-lo no payload, lê-lo no worker e tratar o cabeçalho, com os testes que hoje afirmam a ausência desse comportamento passando a afirmar sua presença.
 
 Se rejeitada ou alterada, nada precisa ser desfeito: o código atual não depende desta decisão.
 

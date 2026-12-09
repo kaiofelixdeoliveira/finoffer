@@ -67,13 +67,11 @@ Modelo `AuditEvent` (tabela `audit_events`, `TenantBase`) com `occurred_at`, `ac
 
 Com `otel_enabled=true`: auto-instrumentação de FastAPI e SQLAlchemy, exportação OTLP, span manual por mensagem do worker e por rodada do publisher (`batch_size`, `published_count`). Com a flag desligada, nada é ativado. Collector indisponível não impede o startup.
 
-**Correlação.** Cada requisição HTTP recebe um `request_id` **gerado no servidor** (RFC-003 §7.1), ligado ao contexto do `structlog` e ao atributo da span do servidor. O `request_id` é distinto do `correlation_id`, que é a chave de idempotência do Outbox (ADR-007, RFC-004, RFC-005).
+**Correlação.** Os logs da API trazem `trace_id`, `span_id` e `tenant_id`; os do worker trazem `trace_id`, `span_id`, `tenant_id` e o `correlation_id` da mensagem (a chave de idempotência do Outbox, ADR-007, RFC-004, RFC-005). Os identificadores da mensagem só são ligados a logs e spans se forem UUIDs válidos; valores inválidos são omitidos, para que nada arbitrário chegue à telemetria.
 
-Os logs da API trazem `trace_id`, `span_id`, `tenant_id` e `request_id`. Os do worker trazem `trace_id`, `span_id`, `tenant_id` e o `correlation_id` da mensagem.
+**Nenhum identificador de requisição é emitido por este épico.** O RFC-003 §7.1 chama de `correlation_id` o id gerado na entrada HTTP, nome que os documentos aceitos do Outbox já usam para outra coisa. Gerar o id, propagá-lo ao worker, aceitar o `X-Request-Id` do cliente e devolvê-lo na resposta dependem do **ADR-012 (Proposto)** e ficam fora até ele ser aceito.
 
-**Adiado até o ADR-012 ser aceito** (o RFC-003 chama o identificador de `correlation_id`, o que conflita com os documentos aceitos do Outbox): propagar o `request_id` ao worker pelo payload do Outbox, aceitar o `X-Request-Id` enviado pelo cliente e devolvê-lo na resposta. Até lá, nenhum valor enviado pelo cliente chega a logs, spans ou eventos.
-
-Falhas são registradas **dentro** da span em que ocorrem (mensagem do worker e rodada do publisher), para o log carregar o contexto, e a span é marcada como erro.
+Falhas são registradas **dentro** da span em que ocorrem (mensagem do worker e rodada do publisher), com a exceção formatada no JSON, para o log carregar o contexto, e a span é marcada como erro.
 
 ### FR-04 — Métricas operacionais e de negócio (FR-18)
 
@@ -142,27 +140,28 @@ Sem PII em nenhum rótulo. `tenant_id` como atributo, conforme o RFC-003 §9.
 
 11. **Flag desligada:** Given `otel_enabled=false`, Then nada é instrumentado e o app inicia.
 12. **Flag ligada:** Given `otel_enabled=true`, Then FastAPI e SQLAlchemy geram spans (exporter em memória).
-13. **Logs correlacionados:** Given um log da API, Then `trace_id`, `tenant_id` e `request_id` presentes.
+13. **Logs correlacionados:** Given um log da API com um span ativo, Then `trace_id`, `span_id` e `tenant_id` presentes.
 14. **Spans manuais:** Given o worker e o publisher, Then um span por mensagem e por rodada.
-15. **`request_id` gerado no servidor:** Given o cabeçalho `X-Request-Id` com texto livre ou com um UUID, Then o valor é ignorado, o `request_id` é gerado pelo servidor e o valor do cliente não aparece em logs nem em spans.
-16. **Falhas com contexto:** Given uma mensagem do worker ou uma rodada do publisher que falha, Then o log de erro sai dentro da span, com `trace_id` e `span_id`, e a span fica marcada como erro.
+15. **Sem valor do cliente na telemetria:** Given o cabeçalho `X-Request-Id` com qualquer valor, Then ele não aparece em logs, spans nem na resposta.
+16. **Identificadores da mensagem validados:** Given uma mensagem com `tenant_id` ou `correlation_id` que não é UUID, Then o valor é omitido de logs e spans.
+17. **Falhas com contexto:** Given uma mensagem do worker ou uma rodada do publisher que falha, Then o log de erro sai dentro da span, com `trace_id`, `span_id` e a exceção formatada, e a span fica marcada como erro.
 
 ### AUD-04 — Métricas
 
-17. **HTTP:** Given requisições com sucesso, 4xx e 5xx, Then as métricas do FastAPI registram taxa, erros e latência (reader em memória).
-18. **Worker:** Given mensagens processadas e uma com falha, Then os contadores de processadas e de falha refletem os valores.
-19. **Contadores de negócio:** Given propostas solicitadas e processadas, Then os contadores refletem os resultados.
-20. **Latência e Outbox:** Given o processamento, Then o histograma, o gauge de pendentes e o de atraso têm valores.
-21. **Pool do banco:** Given um engine com pool, Then o gauge de conexões abertas reflete o pool.
-22. **Ofertas:** Given `GET /v1/offers` com 3 ofertas e outro com 0, Then `ofertas servidas` soma 3 e as requisições de recomendação somam 2.
-23. **Flag desligada:** Given `otel_enabled=false`, Then registrar métricas é no-op.
+18. **HTTP:** Given requisições com sucesso, 4xx e 5xx, Then as métricas do FastAPI registram taxa, erros e latência (reader em memória).
+19. **Worker:** Given mensagens processadas e uma com falha, Then os contadores de processadas e de falha refletem os valores.
+20. **Contadores de negócio:** Given propostas solicitadas e processadas, Then os contadores refletem os resultados.
+21. **Latência e Outbox:** Given o processamento, Then o histograma, o gauge de pendentes e o de atraso têm valores.
+22. **Pool do banco:** Given um engine com pool, Then o gauge de conexões abertas reflete o pool.
+23. **Ofertas:** Given `GET /v1/offers` com 3 ofertas e outro com 0, Then `ofertas servidas` soma 3 e as requisições de recomendação somam 2.
+24. **Flag desligada:** Given `otel_enabled=false`, Then registrar métricas é no-op.
 
 ### AUD-05 — Hardening
 
-24. **Tenant isolation** na trilha de auditoria.
-25. **Trilha completa:** Given uma proposta aprovada, Then `created`, `processing` e `approved` nessa ordem.
-26. **Sem PII** em `details`, atributos de span e rótulos de métrica.
-27. **Router ausente:** Given `main.py`, Then `/v1/audit` não existe.
+25. **Tenant isolation** na trilha de auditoria.
+26. **Trilha completa:** Given uma proposta aprovada, Then `created`, `processing` e `approved` nessa ordem.
+27. **Sem PII** em `details`, atributos de span e rótulos de métrica.
+28. **Router ausente:** Given `main.py`, Then `/v1/audit` não existe.
 
 ---
 

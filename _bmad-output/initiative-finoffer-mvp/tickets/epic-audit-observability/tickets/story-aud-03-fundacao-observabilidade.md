@@ -19,23 +19,24 @@ unknown: ""
 
 ## Description
 
-Inicialização do OpenTelemetry atrás de `otel_enabled`: auto-instrumentação de FastAPI e SQLAlchemy, exportação OTLP, processador do `structlog` que adiciona `trace_id`, `tenant_id` e `request_id`, e spans manuais por mensagem do worker e por rodada do publisher.
+Inicialização do OpenTelemetry atrás de `otel_enabled`: auto-instrumentação de FastAPI e SQLAlchemy, exportação OTLP, processador do `structlog` que adiciona `trace_id` e `span_id` (e `tenant_id`, ligado por `get_tenant_id`), e spans manuais por mensagem do worker e por rodada do publisher.
 
 ## Verify
 
-Com `otel_enabled=false`, nada é instrumentado e o app inicia; com `true`, FastAPI e SQLAlchemy geram spans (exporter em memória); os logs trazem `trace_id`, `tenant_id` e `request_id`, e falhas do worker e do publisher são registradas dentro da span, com contexto; collector indisponível não impede o startup; `make test`, `make lint`, `make typecheck` passam.
+Com `otel_enabled=false`, nada é instrumentado e o app inicia; com `true`, FastAPI e SQLAlchemy geram spans (exporter em memória); os logs trazem `trace_id`, `span_id` e `tenant_id`, e falhas do worker e do publisher são registradas dentro da span, com contexto; collector indisponível não impede o startup; `make test`, `make lint`, `make typecheck` passam.
 
 ## Requirements
 
 1. **Flag desligada** (FR-18): `otel_enabled=false`, então nada é instrumentado e o app inicia.
 2. **Flag ligada**: `otel_enabled=true`, então FastAPI e SQLAlchemy geram spans.
-3. **Logs correlacionados**: um log da API carrega `trace_id`, `tenant_id` e `request_id`.
-4. **`request_id` gerado no servidor**: o cabeçalho `X-Request-Id` do cliente (texto livre ou UUID) é ignorado e não aparece em logs nem em spans.
+3. **Logs correlacionados**: um log da API com um span ativo carrega `trace_id`, `span_id` e `tenant_id`.
+4. **Sem valor do cliente**: o cabeçalho `X-Request-Id` do cliente, com qualquer valor, não aparece em logs, spans nem na resposta.
 5. **Spans manuais**: um span por mensagem do worker e um por rodada do publisher, com `batch_size` e `published_count`.
-6. **Falhas com contexto**: uma mensagem do worker ou uma rodada do publisher que falha é registrada dentro da span, com `trace_id` e `span_id`, e a span fica marcada como erro.
-7. **Resiliência**: collector indisponível não impede o startup nem derruba requisições.
+6. **Identificadores da mensagem validados**: `tenant_id` ou `correlation_id` que não é UUID é omitido de logs e spans.
+7. **Falhas com contexto**: uma mensagem do worker ou uma rodada do publisher que falha é registrada dentro da span, com `trace_id`, `span_id` e a exceção formatada, e a span fica marcada como erro.
+8. **Resiliência**: collector indisponível não impede o startup nem derruba requisições.
 
-> Fora desta story, até o ADR-012 ser aceito: propagar o `request_id` ao worker pelo payload do Outbox, aceitar o `X-Request-Id` do cliente e devolvê-lo na resposta.
+> Fora desta story, até o ADR-012 ser aceito: gerar um `request_id`, propagá-lo ao worker pelo payload do Outbox, aceitar o `X-Request-Id` do cliente e devolvê-lo na resposta.
 
 ## Constraints
 

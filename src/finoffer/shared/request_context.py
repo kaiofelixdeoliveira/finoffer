@@ -1,24 +1,21 @@
 """
-Request correlation (RFC-003 §7.1).
+Per-request log context isolation.
 
-Each HTTP request gets a server-generated ``request_id``, bound to the logs and to the
-server span for the duration of the request. It is NOT the outbox ``correlation_id``,
-which is the worker's idempotency key (ADR-007, RFC-004).
+Logs carry ``tenant_id`` (bound by ``get_tenant_id``) and, when a span is active, ``trace_id``
+and ``span_id``. This middleware only guarantees that nothing bound during one request is
+still bound during the next one handled by the same task.
 
-Deliberately out of scope until ADR-012 is accepted: honoring a client ``X-Request-Id``,
-echoing it in the response, and propagating it to the worker through the outbox payload.
-Nothing a client sends ever reaches logs or spans through this module.
+No request identifier is emitted. RFC-003 §7.1 names the HTTP-generated id ``correlation_id``,
+while ADR-007 and RFC-004 already use that name for the outbox idempotency key; ADR-012
+(Proposto) holds the decision, and ``request_id`` waits for it.
 """
 
-import uuid
-
-from opentelemetry import trace
 from starlette.types import ASGIApp, Receive, Scope, Send
-from structlog.contextvars import bind_contextvars, unbind_contextvars
+from structlog.contextvars import clear_contextvars
 
 
-class RequestIdMiddleware:
-    """Pure ASGI middleware: binds a generated ``request_id`` for one HTTP request."""
+class RequestContextMiddleware:
+    """Pure ASGI middleware: clears the structlog context around one HTTP request."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -28,15 +25,8 @@ class RequestIdMiddleware:
             await self.app(scope, receive, send)
             return
 
-        request_id = str(uuid.uuid4())
-        span = trace.get_current_span()
-        if span.is_recording():
-            span.set_attribute("request_id", request_id)
-
-        bind_contextvars(request_id=request_id)
+        clear_contextvars()
         try:
             await self.app(scope, receive, send)
         finally:
-            # tenant_id is bound later by get_tenant_id(); clear both so nothing leaks
-            # into the next request handled by the same task.
-            unbind_contextvars("request_id", "tenant_id")
+            clear_contextvars()

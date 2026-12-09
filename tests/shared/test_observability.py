@@ -1,4 +1,4 @@
-"""Unit tests for AUD-03 — OpenTelemetry foundation, request_id and structured logs."""
+"""Unit tests for AUD-03 — OpenTelemetry foundation and structured logs."""
 
 import json
 import uuid
@@ -27,7 +27,7 @@ from finoffer.modules.application_workflow.processor import MalformedMessageErro
 from finoffer.shared import outbox_publisher, telemetry
 from finoffer.shared.outbox import OutboxEvent
 from finoffer.shared.outbox_publisher import build_message_body, run_outbox_publisher
-from finoffer.shared.request_context import RequestIdMiddleware
+from finoffer.shared.request_context import RequestContextMiddleware
 from finoffer.shared.structured_logging import SHARED_PROCESSORS
 from finoffer.worker import process_message
 from tests.conftest import TEST_TENANT_ID
@@ -63,7 +63,7 @@ def _local_tracer(exporter: InMemorySpanExporter) -> Any:
 def _probe_app() -> FastAPI:
     """A tiny app with the real middleware and tenant dependency, to observe request logs."""
     probe = FastAPI()
-    probe.add_middleware(RequestIdMiddleware)
+    probe.add_middleware(RequestContextMiddleware)
     log = structlog.get_logger("probe")
 
     @probe.get("/ping")
@@ -78,26 +78,25 @@ def _handled(logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [e for e in logs if e["event"] == "handled_request"]
 
 
-# ── request_id at the HTTP edge ───────────────────────────────────────────────
+# ── Request log context ───────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
-async def test_each_request_gets_a_generated_request_id_in_its_logs(
+async def test_api_logs_carry_the_tenant_and_no_request_identifier(
     captured_logs: list[dict[str, Any]],
 ) -> None:
     async with AsyncClient(transport=ASGITransport(app=_probe_app()), base_url="http://t") as c:
         await c.get("/ping", headers={"X-Tenant-Id": str(TEST_TENANT_ID)})
-        await c.get("/ping", headers={"X-Tenant-Id": str(TEST_TENANT_ID)})
 
-    first, second = _handled(captured_logs)
-    assert str(uuid.UUID(first["request_id"])) == first["request_id"]
-    assert first["request_id"] != second["request_id"]
-    assert first["tenant_id"] == second["tenant_id"] == str(TEST_TENANT_ID)
+    (log,) = _handled(captured_logs)
+    assert log["tenant_id"] == str(TEST_TENANT_ID)
+    # No request id is emitted until ADR-012 is accepted (RFC-003 §7.1 vs ADR-007/RFC-004).
+    assert not {"request_id", "correlation_id"} & set(log)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("supplied", [CPF_LIKE, "Maria da Silva", str(uuid.uuid4())])
-async def test_a_client_supplied_x_request_id_is_ignored_even_when_it_is_a_uuid(
+async def test_a_client_supplied_x_request_id_never_reaches_logs_spans_or_the_response(
     captured_logs: list[dict[str, Any]], exporter: InMemorySpanExporter, supplied: str
 ) -> None:
     probe = _probe_app()
@@ -112,11 +111,8 @@ async def test_a_client_supplied_x_request_id_is_ignored_even_when_it_is_a_uuid(
     finally:
         FastAPIInstrumentor.uninstrument_app(probe)
 
-    (log,) = _handled(captured_logs)
-    assert log["request_id"] != supplied
-    assert "x-request-id" not in {k.lower() for k in r.headers}  # no echo until ADR-012
+    assert "x-request-id" not in {k.lower() for k in r.headers}
     span_attributes = [dict(sp.attributes or {}) for sp in exporter.get_finished_spans()]
-    assert any(a.get("request_id") == log["request_id"] for a in span_attributes)
     assert supplied not in json.dumps([captured_logs, span_attributes], default=str)
 
 
@@ -196,7 +192,6 @@ async def test_fastapi_and_sqlalchemy_produce_spans_when_the_flag_is_on(
     spans = exporter.get_finished_spans()
     http = [s for s in spans if "POST /v1/customers" in s.name]
     assert http, [s.name for s in spans]
-    assert any(s.attributes and s.attributes.get("request_id") for s in http)
     db_spans = [s for s in spans if s.attributes and s.attributes.get("db.system")]
     assert db_spans, [s.name for s in spans]
 
@@ -270,7 +265,6 @@ async def test_worker_span_and_logs_carry_the_message_context(
     assert span.attributes["tenant_id"] == str(TEST_TENANT_ID)
     assert span.attributes["message_id"] == "m-1"
     assert span.attributes["outcome"] == "APPROVED"
-    assert "request_id" not in span.attributes  # propagation waits for ADR-012
     (log,) = [e for e in captured_logs if e["event"] == "message_processed"]
     assert (log["correlation_id"], log["tenant_id"]) == (str(event.id), str(TEST_TENANT_ID))
     assert log["trace_id"] == format(span.context.trace_id, "032x")
@@ -318,6 +312,10 @@ async def test_a_failing_message_is_logged_inside_its_span_with_full_context(
     assert log["tenant_id"] == str(TEST_TENANT_ID)
     assert log["trace_id"] == format(span.context.trace_id, "032x")
     assert log["span_id"] == format(span.context.span_id, "016x")
+    # The exception is rendered into the log, not left as a raw exc_info object.
+    assert "RuntimeError" in log["exception"]
+    assert "worker crashed while deciding" in log["exception"]
+    assert "exc_info" not in log
 
 
 @pytest.mark.asyncio
@@ -332,6 +330,38 @@ async def test_a_malformed_message_is_logged_before_it_is_left_for_redrive(
 
     (log,) = [e for e in captured_logs if e["event"] == "message_malformed"]
     assert log["message_id"] == "bad-1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", [CPF_LIKE, "Maria da Silva", "x" * 300])
+async def test_invalid_message_identifiers_are_omitted_from_logs_and_spans(
+    db_engine: AsyncEngine,
+    exporter: InMemorySpanExporter,
+    captured_logs: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    bad: str,
+) -> None:
+    monkeypatch.setattr(worker, "tracer", _local_tracer(exporter))
+    body = {
+        "correlation_id": bad,
+        "tenant_id": bad,
+        "event_type": "proposal_submitted",
+        "payload": {"proposal_id": str(uuid.uuid4())},
+    }
+
+    with pytest.raises(MalformedMessageError):
+        await process_message(
+            {"MessageId": "m-bad", "Body": json.dumps(body)},
+            async_sessionmaker(db_engine, expire_on_commit=False),
+        )
+
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    assert not {"correlation_id", "tenant_id"} & set(span.attributes)
+    failure = [e for e in captured_logs if e["event"] == "message_processing_failed"]
+    assert failure
+    assert not {"correlation_id", "tenant_id"} & set(failure[0])
+    assert bad not in json.dumps([captured_logs, dict(span.attributes)], default=str)
 
 
 # ── Outbox publisher span ─────────────────────────────────────────────────────

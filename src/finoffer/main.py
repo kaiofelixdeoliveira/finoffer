@@ -14,7 +14,7 @@ from finoffer.modules.eligibility.router import router as eligibility_router
 from finoffer.modules.offer_management.router import router as offer_router
 from finoffer.modules.product_catalog.router import router as catalog_router
 from finoffer.modules.recommendation.router import router as recommendation_router
-from finoffer.shared.request_context import RequestIdMiddleware
+from finoffer.shared.request_context import RequestContextMiddleware
 from finoffer.shared.structured_logging import configure_logging
 from finoffer.shared.telemetry import setup_telemetry
 
@@ -44,10 +44,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.add_middleware(RequestIdMiddleware)
+app.add_middleware(RequestContextMiddleware)
 
 # Instrumentation must wrap the app that already exists, and it must be added after the
-# middleware above so the server span is active when RequestIdMiddleware runs.
+# middleware above so the server span is active for the whole request.
 _telemetry_provider = setup_telemetry(app, service_name=f"{settings.otel_service_name}-api")
 
 # ── Health ────────────────────────────────────────────────────────────────────

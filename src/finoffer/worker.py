@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import signal
+import uuid
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -49,8 +50,12 @@ async def process_message(
         logger.warning("message_malformed", message_id=message.get("MessageId"))
         raise MalformedMessageError("message body must be a JSON object")
 
+    # Bound to logs and spans only if they are real UUIDs: an arbitrary value in a malformed
+    # message must not reach telemetry. Invalid values are simply omitted.
     context = {
-        key: str(value) for key in ("correlation_id", "tenant_id") if (value := body.get(key))
+        key: value
+        for key in ("correlation_id", "tenant_id")
+        if (value := _uuid_or_none(body.get(key)))
     }
 
     with (
@@ -68,6 +73,13 @@ async def process_message(
         span.set_attribute("outcome", outcome.value)
         logger.info("message_processed", message_id=message.get("MessageId"), outcome=outcome.value)
         return outcome
+
+
+def _uuid_or_none(value: object) -> str | None:
+    try:
+        return str(uuid.UUID(str(value)))
+    except ValueError:
+        return None
 
 
 def _message_attributes(message: dict) -> dict[str, str]:  # type: ignore[type-arg]
