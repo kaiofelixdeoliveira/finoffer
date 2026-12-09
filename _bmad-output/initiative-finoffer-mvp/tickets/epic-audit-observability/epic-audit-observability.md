@@ -25,7 +25,7 @@ Dois entregáveis de R8. O primeiro é a **trilha de auditoria** (FR-12): cada t
 
 ## Outcome
 
-Para qualquer proposta, a sequência `application.created`, `application.processing` e `application.approved|rejected` está gravada e consultável por tenant. Com `otel_enabled=true`, a API e o worker emitem traces, métricas e logs correlacionados por `trace_id`, `tenant_id` e `correlation_id`; com a flag desligada, nada muda.
+Para qualquer proposta, a sequência `application.created`, `application.processing` e `application.approved|rejected` está gravada e consultável por tenant. Com `otel_enabled=true`, a API e o worker emitem traces, métricas e logs correlacionados por `trace_id`, `tenant_id` e `request_id` (e, no worker, também pelo `correlation_id` da mensagem); com a flag desligada, nada muda.
 
 ## Requirements
 
@@ -49,7 +49,7 @@ Para qualquer proposta, a sequência `application.created`, `application.process
 
 - RFC-005 aceito antes da primeira story de auditoria.
 - O ciclo `application.created`, `application.processing` e `application.approved|rejected` é auditado, por tenant, com `correlation_id`.
-- Com `otel_enabled=true`, API e worker emitem traces e métricas (verificados com exporters em memória), e logs trazem `trace_id`, `tenant_id` e `correlation_id`.
+- Com `otel_enabled=true`, API e worker emitem traces e métricas (verificados com exporters em memória), e os logs da API trazem `trace_id`, `tenant_id` e `request_id`, enquanto os do worker trazem também o `correlation_id` da mensagem.
 - Testes cobrem isolamento de tenant, append-only, ausência de PII, atomicidade e a flag desligada.
 - `make test`, `make lint`, `make typecheck` passam e a migration foi validada num Postgres real.
 - PRs abertos em `develop` com CI verde.

@@ -30,10 +30,11 @@ Com `otel_enabled=false`, nada é instrumentado e o app inicia; com `true`, Fast
 1. **Flag desligada** (FR-18): `otel_enabled=false`, então nada é instrumentado e o app inicia.
 2. **Flag ligada**: `otel_enabled=true`, então FastAPI e SQLAlchemy geram spans.
 3. **Logs correlacionados**: um log da API carrega `trace_id`, `tenant_id` e `request_id`.
-4. **`request_id` na entrada**: com o cabeçalho `X-Request-Id`, ele é reaproveitado; sem o cabeçalho, um novo é gerado.
-5. **`request_id` até o worker**: `POST /v1/applications` grava o `request_id` no payload do evento de Outbox, e o worker o usa nos logs e spans da proposta.
-6. **Spans manuais**: um span por mensagem do worker e um por rodada do publisher, com `batch_size` e `published_count`.
-7. **Resiliência**: collector indisponível não impede o startup nem derruba requisições.
+4. **`request_id` na entrada**: com o cabeçalho `X-Request-Id` contendo um UUID válido, ele é reaproveitado; sem o cabeçalho, um novo é gerado.
+5. **`request_id` inválido**: com texto livre no cabeçalho (por exemplo, um CPF ou um nome), o valor é descartado e substituído por um UUID gerado, e o valor original não aparece em logs, spans nem no payload do Outbox.
+6. **`request_id` até o worker**: `POST /v1/applications` grava o `request_id` no payload do evento de Outbox, e o worker o usa nos logs e spans da proposta.
+7. **Spans manuais**: um span por mensagem do worker e um por rodada do publisher, com `batch_size` e `published_count`.
+8. **Resiliência**: collector indisponível não impede o startup nem derruba requisições.
 
 ## Constraints
 
