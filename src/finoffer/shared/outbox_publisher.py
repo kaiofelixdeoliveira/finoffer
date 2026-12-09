@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Protocol
 
 import structlog
+from opentelemetry.trace import Status, StatusCode
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -88,15 +89,18 @@ async def run_outbox_publisher(
     should_stop: Callable[[], bool],
 ) -> None:
     while not should_stop():
-        try:
-            with tracer.start_as_current_span("outbox.publish") as span:
+        with tracer.start_as_current_span("outbox.publish") as span:
+            try:
                 async with session_factory() as session:
                     count = await publish_pending(session, sqs, queue_url, batch_size)
                     await session.commit()
                 span.set_attribute("batch_size", batch_size)
                 span.set_attribute("published_count", count)
-            if count:
-                logger.info("outbox_published", count=count)
-        except Exception:
-            logger.exception("outbox_publisher_round_failed")
+                if count:
+                    logger.info("outbox_published", count=count)
+            except Exception as exc:
+                # Handled inside the span so the log carries trace_id and span_id.
+                span.record_exception(exc)
+                span.set_status(Status(StatusCode.ERROR))
+                logger.exception("outbox_publisher_round_failed")
         await asyncio.sleep(interval_seconds)

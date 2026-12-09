@@ -21,7 +21,6 @@ from finoffer.modules.application_workflow.processor import (
     process_proposal_message,
 )
 from finoffer.shared.outbox_publisher import run_outbox_publisher
-from finoffer.shared.request_context import sanitize_request_id
 from finoffer.shared.structured_logging import configure_logging
 from finoffer.shared.telemetry import setup_telemetry, tracer
 
@@ -44,28 +43,28 @@ async def process_message(
     try:
         body = json.loads(message["Body"])
     except (KeyError, TypeError, json.JSONDecodeError) as exc:
+        logger.warning("message_malformed", message_id=message.get("MessageId"))
         raise MalformedMessageError("message body is not valid JSON") from exc
     if not isinstance(body, dict):
+        logger.warning("message_malformed", message_id=message.get("MessageId"))
         raise MalformedMessageError("message body must be a JSON object")
 
-    payload = body.get("payload")
-    request_id = payload.get("request_id") if isinstance(payload, dict) else None
     context = {
-        "correlation_id": body.get("correlation_id"),
-        "tenant_id": body.get("tenant_id"),
-        # Set by the API at ingress; kept only if it is still a canonical UUID.
-        "request_id": request_id
-        if isinstance(request_id, str) and sanitize_request_id(request_id) == request_id
-        else None,
+        key: str(value) for key in ("correlation_id", "tenant_id") if (value := body.get(key))
     }
-    context = {key: str(value) for key, value in context.items() if value}
 
     with (
         bound_contextvars(**context),
         tracer.start_as_current_span("worker.process_message") as span,
     ):
         span.set_attributes({**context, **_message_attributes(message)})
-        outcome = await process_proposal_message(session_factory, body)
+        try:
+            outcome = await process_proposal_message(session_factory, body)
+        except Exception:
+            # Logged here, inside the scope, so the failure carries correlation_id,
+            # tenant_id, trace_id and span_id. The poller only decides what to do next.
+            logger.exception("message_processing_failed", message_id=message.get("MessageId"))
+            raise
         span.set_attribute("outcome", outcome.value)
         logger.info("message_processed", message_id=message.get("MessageId"), outcome=outcome.value)
         return outcome
@@ -109,7 +108,8 @@ async def poll_sqs() -> None:
                         ReceiptHandle=msg["ReceiptHandle"],
                     )
                 except Exception:
-                    logger.exception("message_processing_failed", message_id=msg.get("MessageId"))
+                    # The failure was already logged with its full context in process_message.
+                    logger.warning("message_left_on_queue", message_id=msg.get("MessageId"))
 
         except Exception:
             logger.exception("sqs_poll_failed")

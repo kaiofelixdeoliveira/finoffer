@@ -14,6 +14,7 @@ from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -22,15 +23,11 @@ from finoffer.config import settings
 from finoffer.dependencies import TenantId
 from finoffer.main import app as real_app
 from finoffer.modules.application_workflow.models import Application
+from finoffer.modules.application_workflow.processor import MalformedMessageError
 from finoffer.shared import outbox_publisher, telemetry
 from finoffer.shared.outbox import OutboxEvent
 from finoffer.shared.outbox_publisher import build_message_body, run_outbox_publisher
-from finoffer.shared.request_context import (
-    REQUEST_ID_HEADER,
-    RequestIdMiddleware,
-    current_request_id,
-    sanitize_request_id,
-)
+from finoffer.shared.request_context import RequestIdMiddleware
 from finoffer.shared.structured_logging import SHARED_PROCESSORS
 from finoffer.worker import process_message
 from tests.conftest import TEST_TENANT_ID
@@ -70,72 +67,38 @@ def _probe_app() -> FastAPI:
     log = structlog.get_logger("probe")
 
     @probe.get("/ping")
-    async def ping(tenant_id: TenantId) -> dict[str, str | None]:
+    async def ping(tenant_id: TenantId) -> dict[str, str]:
         log.info("handled_request")
-        return {"request_id": current_request_id()}
+        return {"ok": "true"}
 
     return probe
 
 
-# ── sanitize_request_id ───────────────────────────────────────────────────────
-
-
-def test_a_canonical_uuid_is_reused() -> None:
-    value = str(uuid.uuid4())
-    assert sanitize_request_id(value) == value
-    assert sanitize_request_id(value.upper()) == value
-
-
-@pytest.mark.parametrize(
-    "raw",
-    [
-        None,
-        "",
-        CPF_LIKE,
-        "Maria da Silva",
-        "not-a-uuid",
-        "{" + str(uuid.uuid4()) + "}",
-        "urn:uuid:" + str(uuid.uuid4()),
-        uuid.uuid4().hex,
-        "a" * 500,
-    ],
-)
-def test_anything_else_is_replaced_by_a_generated_uuid(raw: str | None) -> None:
-    result = sanitize_request_id(raw)
-
-    assert result != raw
-    assert str(uuid.UUID(result)) == result
+def _handled(logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [e for e in logs if e["event"] == "handled_request"]
 
 
 # ── request_id at the HTTP edge ───────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
-async def test_a_valid_header_is_reused_and_echoed(captured_logs: list[dict[str, Any]]) -> None:
-    rid = str(uuid.uuid4())
+async def test_each_request_gets_a_generated_request_id_in_its_logs(
+    captured_logs: list[dict[str, Any]],
+) -> None:
     async with AsyncClient(transport=ASGITransport(app=_probe_app()), base_url="http://t") as c:
-        r = await c.get(
-            "/ping", headers={REQUEST_ID_HEADER: rid, "X-Tenant-Id": str(TEST_TENANT_ID)}
-        )
+        await c.get("/ping", headers={"X-Tenant-Id": str(TEST_TENANT_ID)})
+        await c.get("/ping", headers={"X-Tenant-Id": str(TEST_TENANT_ID)})
 
-    assert r.json()["request_id"] == rid
-    assert r.headers[REQUEST_ID_HEADER] == rid
-    (log,) = [e for e in captured_logs if e["event"] == "handled_request"]
-    assert log["request_id"] == rid
-    assert log["tenant_id"] == str(TEST_TENANT_ID)
+    first, second = _handled(captured_logs)
+    assert str(uuid.UUID(first["request_id"])) == first["request_id"]
+    assert first["request_id"] != second["request_id"]
+    assert first["tenant_id"] == second["tenant_id"] == str(TEST_TENANT_ID)
 
 
 @pytest.mark.asyncio
-async def test_a_missing_header_gets_a_generated_uuid() -> None:
-    async with AsyncClient(transport=ASGITransport(app=_probe_app()), base_url="http://t") as c:
-        r = await c.get("/ping", headers={"X-Tenant-Id": str(TEST_TENANT_ID)})
-
-    assert str(uuid.UUID(r.headers[REQUEST_ID_HEADER])) == r.headers[REQUEST_ID_HEADER]
-
-
-@pytest.mark.asyncio
-async def test_a_personal_looking_header_never_reaches_logs_spans_or_the_response(
-    captured_logs: list[dict[str, Any]], exporter: InMemorySpanExporter
+@pytest.mark.parametrize("supplied", [CPF_LIKE, "Maria da Silva", str(uuid.uuid4())])
+async def test_a_client_supplied_x_request_id_is_ignored_even_when_it_is_a_uuid(
+    captured_logs: list[dict[str, Any]], exporter: InMemorySpanExporter, supplied: str
 ) -> None:
     probe = _probe_app()
     provider = TracerProvider()
@@ -144,39 +107,27 @@ async def test_a_personal_looking_header_never_reaches_logs_spans_or_the_respons
     try:
         async with AsyncClient(transport=ASGITransport(app=probe), base_url="http://t") as c:
             r = await c.get(
-                "/ping", headers={REQUEST_ID_HEADER: CPF_LIKE, "X-Tenant-Id": str(TEST_TENANT_ID)}
+                "/ping", headers={"X-Request-Id": supplied, "X-Tenant-Id": str(TEST_TENANT_ID)}
             )
     finally:
         FastAPIInstrumentor.uninstrument_app(probe)
 
-    request_id = r.headers[REQUEST_ID_HEADER]
-    assert request_id != CPF_LIKE
-    assert str(uuid.UUID(request_id)) == request_id
-    everything = json.dumps(
-        [captured_logs, [dict(s.attributes or {}) for s in exporter.get_finished_spans()]],
-        default=str,
-    )
-    assert CPF_LIKE not in everything
-    assert request_id in everything
+    (log,) = _handled(captured_logs)
+    assert log["request_id"] != supplied
+    assert "x-request-id" not in {k.lower() for k in r.headers}  # no echo until ADR-012
+    span_attributes = [dict(sp.attributes or {}) for sp in exporter.get_finished_spans()]
+    assert any(a.get("request_id") == log["request_id"] for a in span_attributes)
+    assert supplied not in json.dumps([captured_logs, span_attributes], default=str)
 
 
 @pytest.mark.asyncio
 async def test_request_context_does_not_leak_into_the_next_request(
     captured_logs: list[dict[str, Any]],
 ) -> None:
-    probe = _probe_app()
-    async with AsyncClient(transport=ASGITransport(app=probe), base_url="http://t") as c:
+    async with AsyncClient(transport=ASGITransport(app=_probe_app()), base_url="http://t") as c:
         await c.get("/ping", headers={"X-Tenant-Id": str(TEST_TENANT_ID)})
 
-    assert current_request_id() is None
     assert structlog.contextvars.get_contextvars() == {}
-
-
-@pytest.mark.asyncio
-async def test_the_real_app_echoes_a_request_id(client: AsyncClient) -> None:
-    r = await client.get("/health")
-
-    assert str(uuid.UUID(r.headers[REQUEST_ID_HEADER])) == r.headers[REQUEST_ID_HEADER]
 
 
 # ── Logs carry the trace ──────────────────────────────────────────────────────
@@ -229,10 +180,8 @@ async def test_fastapi_and_sqlalchemy_produce_spans_when_the_flag_is_on(
     )
     assert provider is not None
 
-    rid = str(uuid.uuid4())
     r = await client.post(
         "/v1/customers",
-        headers={REQUEST_ID_HEADER: rid},
         json={
             "nome": "Teste",
             "cpf_hash": "hashobs001",
@@ -247,7 +196,7 @@ async def test_fastapi_and_sqlalchemy_produce_spans_when_the_flag_is_on(
     spans = exporter.get_finished_spans()
     http = [s for s in spans if "POST /v1/customers" in s.name]
     assert http, [s.name for s in spans]
-    assert any(s.attributes and s.attributes.get("request_id") == rid for s in http)
+    assert any(s.attributes and s.attributes.get("request_id") for s in http)
     db_spans = [s for s in spans if s.attributes and s.attributes.get("db.system")]
     assert db_spans, [s.name for s in spans]
 
@@ -269,7 +218,7 @@ async def test_a_failing_setup_does_not_stop_the_app(
     assert (await client.get("/health")).status_code == 200
 
 
-# ── request_id reaches the worker ─────────────────────────────────────────────
+# ── Worker: context, span and failure logs ────────────────────────────────────
 
 CUSTOMER = {
     "nome": "Larissa Prado",
@@ -288,25 +237,20 @@ PRODUCT = {
 
 
 async def _application_message(
-    client: AsyncClient, db: AsyncSession, headers: dict[str, str]
+    client: AsyncClient, db: AsyncSession
 ) -> tuple[uuid.UUID, dict[str, Any], OutboxEvent]:
     cid = (await client.post("/v1/customers", json=CUSTOMER)).json()["id"]
     pid = (await client.post("/v1/products", json=PRODUCT)).json()["id"]
-    created = await client.post(
-        "/v1/applications", json={"customer_id": cid, "product_id": pid}, headers=headers
-    )
+    created = await client.post("/v1/applications", json={"customer_id": cid, "product_id": pid})
     assert created.status_code == 202, created.text
     event = (await db.execute(select(OutboxEvent))).scalar_one()
     await db.commit()
-    return (
-        uuid.UUID(created.json()["id"]),
-        {"MessageId": "m-1", "Body": build_message_body(event)},
-        event,
-    )
+    message = {"MessageId": "m-1", "Body": build_message_body(event)}
+    return uuid.UUID(created.json()["id"]), message, event
 
 
 @pytest.mark.asyncio
-async def test_request_id_travels_through_the_outbox_to_the_worker(
+async def test_worker_span_and_logs_carry_the_message_context(
     client: AsyncClient,
     db_session: AsyncSession,
     db_engine: AsyncEngine,
@@ -314,30 +258,21 @@ async def test_request_id_travels_through_the_outbox_to_the_worker(
     captured_logs: list[dict[str, Any]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    rid = str(uuid.uuid4())
-    app_id, message, event = await _application_message(
-        client, db_session, {REQUEST_ID_HEADER: rid}
-    )
-    assert event.payload["request_id"] == rid
-    assert event.payload["correlation_id"] == str(event.id)  # idempotency key stays distinct
-
+    app_id, message, event = await _application_message(client, db_session)
     monkeypatch.setattr(worker, "tracer", _local_tracer(exporter))
     captured_logs.clear()
+
     await process_message(message, async_sessionmaker(db_engine, expire_on_commit=False))
 
     (span,) = [s for s in exporter.get_finished_spans() if s.name == "worker.process_message"]
     assert span.attributes is not None
-    assert span.attributes["request_id"] == rid
     assert span.attributes["correlation_id"] == str(event.id)
     assert span.attributes["tenant_id"] == str(TEST_TENANT_ID)
     assert span.attributes["message_id"] == "m-1"
     assert span.attributes["outcome"] == "APPROVED"
+    assert "request_id" not in span.attributes  # propagation waits for ADR-012
     (log,) = [e for e in captured_logs if e["event"] == "message_processed"]
-    assert (log["request_id"], log["correlation_id"], log["tenant_id"]) == (
-        rid,
-        str(event.id),
-        str(TEST_TENANT_ID),
-    )
+    assert (log["correlation_id"], log["tenant_id"]) == (str(event.id), str(TEST_TENANT_ID))
     assert log["trace_id"] == format(span.context.trace_id, "032x")
     stored = await db_session.execute(
         select(Application.status)
@@ -348,50 +283,68 @@ async def test_request_id_travels_through_the_outbox_to_the_worker(
 
 
 @pytest.mark.asyncio
-async def test_an_invalid_header_never_reaches_the_outbox_payload(
+async def test_the_outbox_payload_does_not_carry_a_request_id_yet(
     client: AsyncClient, db_session: AsyncSession
 ) -> None:
-    _, _, event = await _application_message(client, db_session, {REQUEST_ID_HEADER: CPF_LIKE})
+    _, _, event = await _application_message(client, db_session)
 
-    assert CPF_LIKE not in json.dumps(event.payload)
-    assert str(uuid.UUID(event.payload["request_id"])) == event.payload["request_id"]
+    assert "request_id" not in event.payload  # contract change pending ADR-012
 
 
 @pytest.mark.asyncio
-async def test_a_tampered_request_id_in_the_message_is_dropped_by_the_worker(
+async def test_a_failing_message_is_logged_inside_its_span_with_full_context(
     client: AsyncClient,
     db_session: AsyncSession,
     db_engine: AsyncEngine,
     exporter: InMemorySpanExporter,
+    captured_logs: list[dict[str, Any]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _, message, _ = await _application_message(client, db_session, {})
-    body = json.loads(message["Body"])
-    body["payload"]["request_id"] = CPF_LIKE
+    _, message, event = await _application_message(client, db_session)
     monkeypatch.setattr(worker, "tracer", _local_tracer(exporter))
 
-    await process_message(
-        {**message, "Body": json.dumps(body)}, async_sessionmaker(db_engine, expire_on_commit=False)
-    )
+    def boom(*args: object, **kwargs: object) -> object:
+        raise RuntimeError("worker crashed while deciding")
+
+    monkeypatch.setattr("finoffer.modules.application_workflow.processor.evaluate", boom)
+    captured_logs.clear()
+    with pytest.raises(RuntimeError):
+        await process_message(message, async_sessionmaker(db_engine, expire_on_commit=False))
 
     (span,) = exporter.get_finished_spans()
-    assert span.attributes is not None
-    assert "request_id" not in span.attributes
-    assert CPF_LIKE not in json.dumps(dict(span.attributes))
+    assert span.status.status_code == StatusCode.ERROR
+    (log,) = [e for e in captured_logs if e["event"] == "message_processing_failed"]
+    assert log["correlation_id"] == str(event.id)
+    assert log["tenant_id"] == str(TEST_TENANT_ID)
+    assert log["trace_id"] == format(span.context.trace_id, "032x")
+    assert log["span_id"] == format(span.context.span_id, "016x")
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_message_is_logged_before_it_is_left_for_redrive(
+    db_engine: AsyncEngine, captured_logs: list[dict[str, Any]]
+) -> None:
+    with pytest.raises(MalformedMessageError):
+        await process_message(
+            {"MessageId": "bad-1", "Body": "not json"},
+            async_sessionmaker(db_engine, expire_on_commit=False),
+        )
+
+    (log,) = [e for e in captured_logs if e["event"] == "message_malformed"]
+    assert log["message_id"] == "bad-1"
 
 
 # ── Outbox publisher span ─────────────────────────────────────────────────────
 
 
-@pytest.mark.asyncio
-async def test_each_publisher_round_has_a_span_with_batch_and_published_counts(
-    db_engine: AsyncEngine,
-    db_session: AsyncSession,
-    exporter: InMemorySpanExporter,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    for _ in range(3):
-        db_session.add(
+class _Sqs:
+    def send_message(self, *, QueueUrl: str, MessageBody: str) -> object:  # noqa: N803
+        return {}
+
+
+async def _add_pending(db: AsyncSession, count: int) -> None:
+    for _ in range(count):
+        db.add(
             OutboxEvent(
                 tenant_id=TEST_TENANT_ID,
                 aggregate="application",
@@ -399,17 +352,24 @@ async def test_each_publisher_round_has_a_span_with_batch_and_published_counts(
                 payload={},
             )
         )
-    await db_session.commit()
+    await db.commit()
 
-    class Sqs:
-        def send_message(self, *, QueueUrl: str, MessageBody: str) -> object:  # noqa: N803
-            return {}
 
+@pytest.mark.asyncio
+async def test_each_publisher_round_has_a_span_with_batch_and_published_counts(
+    db_engine: AsyncEngine,
+    db_session: AsyncSession,
+    exporter: InMemorySpanExporter,
+    captured_logs: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _add_pending(db_session, 3)
     monkeypatch.setattr(outbox_publisher, "tracer", _local_tracer(exporter))
     rounds = iter([False, True])
+
     await run_outbox_publisher(
         async_sessionmaker(db_engine, expire_on_commit=False),
-        Sqs(),
+        _Sqs(),
         "queue",
         0,
         2,
@@ -421,3 +381,35 @@ async def test_each_publisher_round_has_a_span_with_batch_and_published_counts(
     assert span.attributes is not None
     assert span.attributes["batch_size"] == 2
     assert span.attributes["published_count"] == 2
+    (log,) = [e for e in captured_logs if e["event"] == "outbox_published"]
+    assert log["trace_id"] == format(span.context.trace_id, "032x")
+
+
+@pytest.mark.asyncio
+async def test_a_failing_publisher_round_is_logged_inside_an_errored_span(
+    db_engine: AsyncEngine,
+    exporter: InMemorySpanExporter,
+    captured_logs: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def broken(*args: object, **kwargs: object) -> int:
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(outbox_publisher, "tracer", _local_tracer(exporter))
+    monkeypatch.setattr(outbox_publisher, "publish_pending", broken)
+    rounds = iter([False, True])
+
+    await run_outbox_publisher(
+        async_sessionmaker(db_engine, expire_on_commit=False),
+        _Sqs(),
+        "queue",
+        0,
+        2,
+        lambda: next(rounds),
+    )
+
+    (span,) = exporter.get_finished_spans()
+    assert span.status.status_code == StatusCode.ERROR
+    (log,) = [e for e in captured_logs if e["event"] == "outbox_publisher_round_failed"]
+    assert log["trace_id"] == format(span.context.trace_id, "032x")
+    assert log["span_id"] == format(span.context.span_id, "016x")

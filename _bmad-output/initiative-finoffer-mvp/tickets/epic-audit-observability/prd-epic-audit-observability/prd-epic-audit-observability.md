@@ -67,13 +67,13 @@ Modelo `AuditEvent` (tabela `audit_events`, `TenantBase`) com `occurred_at`, `ac
 
 Com `otel_enabled=true`: auto-instrumentação de FastAPI e SQLAlchemy, exportação OTLP, span manual por mensagem do worker e por rodada do publisher (`batch_size`, `published_count`). Com a flag desligada, nada é ativado. Collector indisponível não impede o startup.
 
-**Correlação.** O RFC-003 §7.1 chama de `correlation_id` o identificador gerado na entrada da requisição HTTP. O `correlation_id` já é, no R6, a chave de idempotência do Outbox (ADR-007, RFC-004, RFC-005), que são documentos aceitos. Para não contradizê-los, este épico chama o identificador de requisição de **`request_id`** (decisão a confirmar na revisão):
+**Correlação.** Cada requisição HTTP recebe um `request_id` **gerado no servidor** (RFC-003 §7.1), ligado ao contexto do `structlog` e ao atributo da span do servidor. O `request_id` é distinto do `correlation_id`, que é a chave de idempotência do Outbox (ADR-007, RFC-004, RFC-005).
 
-- gerado na entrada HTTP, ou aceito do cabeçalho `X-Request-Id` **somente se for um UUID válido**; qualquer outro valor (texto livre, tamanho fora do padrão) é descartado e substituído por um UUID gerado pelo servidor, para que ninguém grave dado pessoal na telemetria pelo cabeçalho, e ligado ao contexto do `structlog`;
-- presente nos logs e nos atributos de span da API;
-- gravado no `payload` do evento de Outbox quando a requisição cria uma proposta, e lido pelo worker para correlacionar seus logs e spans com a requisição de origem.
+Os logs da API trazem `trace_id`, `span_id`, `tenant_id` e `request_id`. Os do worker trazem `trace_id`, `span_id`, `tenant_id` e o `correlation_id` da mensagem.
 
-Logs estruturados trazem `trace_id`, `tenant_id` e `request_id`. Os logs do worker trazem também o `correlation_id` da mensagem.
+**Adiado até o ADR-012 ser aceito** (o RFC-003 chama o identificador de `correlation_id`, o que conflita com os documentos aceitos do Outbox): propagar o `request_id` ao worker pelo payload do Outbox, aceitar o `X-Request-Id` enviado pelo cliente e devolvê-lo na resposta. Até lá, nenhum valor enviado pelo cliente chega a logs, spans ou eventos.
+
+Falhas são registradas **dentro** da span em que ocorrem (mensagem do worker e rodada do publisher), para o log carregar o contexto, e a span é marcada como erro.
 
 ### FR-04 — Métricas operacionais e de negócio (FR-18)
 
@@ -144,26 +144,25 @@ Sem PII em nenhum rótulo. `tenant_id` como atributo, conforme o RFC-003 §9.
 12. **Flag ligada:** Given `otel_enabled=true`, Then FastAPI e SQLAlchemy geram spans (exporter em memória).
 13. **Logs correlacionados:** Given um log da API, Then `trace_id`, `tenant_id` e `request_id` presentes.
 14. **Spans manuais:** Given o worker e o publisher, Then um span por mensagem e por rodada.
-15. **`request_id` até o worker:** Given `POST /v1/applications`, Then o `request_id` está no payload do evento de Outbox e nos logs e spans do worker que processa a proposta.
-16. **`request_id` na entrada:** Given o cabeçalho `X-Request-Id` com um UUID válido, Then ele é reaproveitado; sem o cabeçalho, um novo é gerado.
-17. **`request_id` inválido:** Given o cabeçalho `X-Request-Id` com texto livre (por exemplo, um CPF ou um nome), Then o valor é descartado, um UUID novo é gerado e o valor original não aparece em logs, spans nem no payload do Outbox.
+15. **`request_id` gerado no servidor:** Given o cabeçalho `X-Request-Id` com texto livre ou com um UUID, Then o valor é ignorado, o `request_id` é gerado pelo servidor e o valor do cliente não aparece em logs nem em spans.
+16. **Falhas com contexto:** Given uma mensagem do worker ou uma rodada do publisher que falha, Then o log de erro sai dentro da span, com `trace_id` e `span_id`, e a span fica marcada como erro.
 
 ### AUD-04 — Métricas
 
-18. **HTTP:** Given requisições com sucesso, 4xx e 5xx, Then as métricas do FastAPI registram taxa, erros e latência (reader em memória).
-19. **Worker:** Given mensagens processadas e uma com falha, Then os contadores de processadas e de falha refletem os valores.
-20. **Contadores de negócio:** Given propostas solicitadas e processadas, Then os contadores refletem os resultados.
-21. **Latência e Outbox:** Given o processamento, Then o histograma, o gauge de pendentes e o de atraso têm valores.
-22. **Pool do banco:** Given um engine com pool, Then o gauge de conexões abertas reflete o pool.
-23. **Ofertas:** Given `GET /v1/offers` com 3 ofertas e outro com 0, Then `ofertas servidas` soma 3 e as requisições de recomendação somam 2.
-24. **Flag desligada:** Given `otel_enabled=false`, Then registrar métricas é no-op.
+17. **HTTP:** Given requisições com sucesso, 4xx e 5xx, Then as métricas do FastAPI registram taxa, erros e latência (reader em memória).
+18. **Worker:** Given mensagens processadas e uma com falha, Then os contadores de processadas e de falha refletem os valores.
+19. **Contadores de negócio:** Given propostas solicitadas e processadas, Then os contadores refletem os resultados.
+20. **Latência e Outbox:** Given o processamento, Then o histograma, o gauge de pendentes e o de atraso têm valores.
+21. **Pool do banco:** Given um engine com pool, Then o gauge de conexões abertas reflete o pool.
+22. **Ofertas:** Given `GET /v1/offers` com 3 ofertas e outro com 0, Then `ofertas servidas` soma 3 e as requisições de recomendação somam 2.
+23. **Flag desligada:** Given `otel_enabled=false`, Then registrar métricas é no-op.
 
 ### AUD-05 — Hardening
 
-25. **Tenant isolation** na trilha de auditoria.
-26. **Trilha completa:** Given uma proposta aprovada, Then `created`, `processing` e `approved` nessa ordem.
-27. **Sem PII** em `details`, atributos de span e rótulos de métrica.
-28. **Router ausente:** Given `main.py`, Then `/v1/audit` não existe.
+24. **Tenant isolation** na trilha de auditoria.
+25. **Trilha completa:** Given uma proposta aprovada, Then `created`, `processing` e `approved` nessa ordem.
+26. **Sem PII** em `details`, atributos de span e rótulos de métrica.
+27. **Router ausente:** Given `main.py`, Then `/v1/audit` não existe.
 
 ---
 

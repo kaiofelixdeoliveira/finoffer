@@ -25,7 +25,7 @@ Dois entregáveis de R8. O primeiro é a **trilha de auditoria** (FR-12): cada t
 
 ## Outcome
 
-Para qualquer proposta, a sequência `application.created`, `application.processing` e `application.approved|rejected` está gravada e consultável por tenant. Com `otel_enabled=true`, a API e o worker emitem traces, métricas e logs correlacionados por `trace_id`, `tenant_id` e `request_id` (e, no worker, também pelo `correlation_id` da mensagem); com a flag desligada, nada muda.
+Para qualquer proposta, a sequência `application.created`, `application.processing` e `application.approved|rejected` está gravada e consultável por tenant. Com `otel_enabled=true`, a API e o worker emitem traces, métricas e logs correlacionados por `trace_id`, `tenant_id` e `request_id` na API (e, no worker, `trace_id`, `tenant_id` e o `correlation_id` da mensagem); com a flag desligada, nada muda.
 
 ## Requirements
 
@@ -75,5 +75,5 @@ Para qualquer proposta, a sequência `application.created`, `application.process
 - Scaffolding: `src/finoffer/modules/audit/` (`models.py`, `schemas.py`, `service.py` vazios, sem router).
 - `config.py` já tem `otel_enabled`, `otel_service_name` e `otel_exporter_otlp_endpoint`. As bibliotecas do OpenTelemetry já estão no `pyproject.toml`.
 - A auditoria é gravada em duas transações no worker (claim e decisão, RFC-004), então cada uma grava seu evento.
-- O identificador de requisição do RFC-003 §7.1 se chama aqui `request_id`, porque `correlation_id` já é a chave de idempotência do Outbox (ADR-007, RFC-004, RFC-005). Decisão a confirmar na revisão.
+- O identificador de requisição do RFC-003 §7.1 se chama aqui `request_id`, porque `correlation_id` já é a chave de idempotência do Outbox (ADR-007, RFC-004, RFC-005). A propagação ao worker, o `X-Request-Id` do cliente e o eco na resposta dependem do **ADR-012 (Proposto)** e ficaram de fora.
 - As métricas operacionais seguem o RFC-003 §7.2. Backlog e DLQ do SQS, uptime e os dashboards e alarmes do CloudWatch são infraestrutura e ficam fora.
