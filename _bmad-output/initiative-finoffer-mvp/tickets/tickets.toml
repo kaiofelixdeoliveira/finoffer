@@ -39,3 +39,11 @@ title = "Offer Management"
 description = "Registro de impressões e cliques em ofertas, tenant-isolado, com formato de evento do RFC-003. Base para as métricas de engajamento (CTR)."
 covers = ["R5"]
 after = [{ epic = 4, needs = "product_id e ordem de exibição vindos de GET /v1/offers" }]
+
+[[epic]]
+id = 6
+slug = "epic-application-workflow"
+title = "Application Workflow"
+description = "Solicitação e processamento assíncrono de propostas via Outbox + SQS + worker, com consulta de status. Decisão determinística reutilizando o engine de eligibility."
+covers = ["R6"]
+after = [{ epic = 3, needs = "engine de eligibility para a decisão do worker" }, { epic = 4, needs = "oferta recomendada como origem da solicitação" }]

@@ -1,0 +1,29 @@
+# epic-application-workflow — story breakdown
+# Todas as stories dependem de RFC-004 aceito antes de iniciar a implementação.
+
+[[story]]
+id = 1
+slug = "story-app-01-solicitar-consultar"
+title = "Solicitar proposta e consultar status"
+covers = ["R6"]
+
+[[story]]
+id = 2
+slug = "story-app-02-outbox-publisher"
+title = "Outbox Publisher"
+covers = ["R6"]
+after = [1]
+
+[[story]]
+id = 3
+slug = "story-app-03-worker"
+title = "Worker: processar proposta"
+covers = ["R6"]
+after = [1, 2]
+
+[[story]]
+id = 4
+slug = "story-app-04-hardening"
+title = "Hardening: tenant isolation, fluxo completo e transições"
+covers = ["R6"]
+after = [3]
