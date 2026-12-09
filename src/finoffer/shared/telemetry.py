@@ -5,6 +5,8 @@ Nothing is activated unless ``otel_enabled`` is true. A failure to set telemetry
 logged and swallowed: observability must never keep the API or the worker from starting.
 """
 
+from typing import Any
+
 import structlog
 from fastapi import FastAPI
 from opentelemetry import trace
@@ -20,6 +22,21 @@ logger = structlog.get_logger(__name__)
 # Manual spans (worker message, outbox round) use this tracer. It is a no-op until a
 # provider is installed, so it costs nothing while telemetry is disabled.
 tracer = trace.get_tracer(settings.app_name)
+
+SERVER_SPAN_KEY = "finoffer.server_span"
+
+
+def _stash_server_span(span: trace.Span, scope: dict[str, Any]) -> None:
+    # While dependencies run, the *current* span is a child ("fastapi.dependencies"). Keep the
+    # server span in the ASGI scope so request-level attributes land on the root span.
+    scope[SERVER_SPAN_KEY] = span
+
+
+def set_tenant_on_server_span(scope: Any, tenant_id: str) -> None:
+    """Attach ``tenant_id`` to the API server span (RFC-003 §9.2). No-op without telemetry."""
+    span = scope.get(SERVER_SPAN_KEY)
+    if span is not None and span.is_recording():
+        span.set_attribute("tenant_id", tenant_id)
 
 
 def setup_telemetry(
@@ -67,7 +84,9 @@ def setup_telemetry(
         # Instrument the existing objects explicitly. The global instrument() calls only
         # affect apps and engines created afterwards, and both already exist here.
         if app is not None:
-            FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
+            FastAPIInstrumentor.instrument_app(
+                app, tracer_provider=provider, server_request_hook=_stash_server_span
+            )
         SQLAlchemyInstrumentor().instrument(  # type: ignore[no-untyped-call]
             engine=engine or default_engine.sync_engine, tracer_provider=provider
         )

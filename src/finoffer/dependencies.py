@@ -1,16 +1,19 @@
 import uuid
 from typing import Annotated
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from structlog.contextvars import bind_contextvars
 
 from finoffer.database import get_db_session
+from finoffer.shared.telemetry import set_tenant_on_server_span
 
 DbSession = Annotated[AsyncSession, Depends(get_db_session)]
 
 
-async def get_tenant_id(x_tenant_id: Annotated[str | None, Header()] = None) -> uuid.UUID:
+async def get_tenant_id(
+    request: Request, x_tenant_id: Annotated[str | None, Header()] = None
+) -> uuid.UUID:
     """
     Extracts tenant_id from the authenticated context.
 
@@ -30,6 +33,7 @@ async def get_tenant_id(x_tenant_id: Annotated[str | None, Header()] = None) -> 
             detail="Invalid tenant ID format",
         ) from exc
     bind_contextvars(tenant_id=str(tenant_id))
+    set_tenant_on_server_span(request.scope, str(tenant_id))
     return tenant_id
 
 

@@ -27,7 +27,7 @@ review_source: pinned
 - `src/finoffer/worker.py`, `src/finoffer/shared/outbox_publisher.py` — spans, contexto de log e falhas registradas dentro da span
 - `pyproject.toml`, `uv.lock` — família OpenTelemetry atualizada
 - `docs/adr/ADR-012-correlacao-de-requisicao.md` — decisão pendente (Proposto)
-- `tests/shared/test_observability.py` — 18 testes
+- `tests/shared/test_observability.py` — 19 testes
 
 ## Implementation Notes
 
@@ -43,4 +43,7 @@ review_source: pinned
 - Falhas do worker e do publisher são registradas **dentro** da span, para o log carregar `trace_id`, `span_id` e o contexto da mensagem. O poller só registra que a mensagem fica na fila.
 - `configure_logging()` passa a renderizar JSON na API e no worker.
 - Com a flag desligada nada é instrumentado. Falha ao criar o exporter é logada e não impede o startup.
-- Verificação inversa: sem o log de falha dentro do escopo do worker, sem o status de erro na span do publisher, com id cru no bind do worker, e sem `format_exc_info`, os testes correspondentes falham.
+- **`tenant_id` na span raiz do servidor (RFC-003 §9.2):** durante a resolução de dependências a span "atual" é uma filha (`fastapi.dependencies`), então o `server_request_hook` guarda a span do servidor no `scope` ASGI e `get_tenant_id` a marca depois de validar o tenant.
+- **A span do worker abre antes do parse:** mensagens malformadas têm span e o log `message_malformed` carrega `trace_id` e `span_id`. O bind de `correlation_id` e `tenant_id` continua só depois da validação como UUID.
+- **Falha individual de SQS marca a span do publisher:** `publish_pending` segue o lote após uma falha, mas registra a exceção na span, a marca como erro e conta `failed_count`.
+- Verificação inversa: sem o log de falha dentro do escopo do worker, sem o status de erro na span do publisher, com id cru no bind do worker, sem `format_exc_info`, sem o `tenant_id` na span, sem o erro por falha individual de SQS e com o log de mensagem malformada fora da span, os testes correspondentes falham.

@@ -192,6 +192,10 @@ async def test_fastapi_and_sqlalchemy_produce_spans_when_the_flag_is_on(
     spans = exporter.get_finished_spans()
     http = [s for s in spans if "POST /v1/customers" in s.name]
     assert http, [s.name for s in spans]
+    # The tenant lands on the root server span, not only on a child span (RFC-003 §9.2).
+    (server,) = [s for s in spans if s.name == "POST /v1/customers"]
+    assert server.attributes is not None
+    assert server.attributes["tenant_id"] == str(TEST_TENANT_ID)
     db_spans = [s for s in spans if s.attributes and s.attributes.get("db.system")]
     assert db_spans, [s.name for s in spans]
 
@@ -319,9 +323,13 @@ async def test_a_failing_message_is_logged_inside_its_span_with_full_context(
 
 
 @pytest.mark.asyncio
-async def test_a_malformed_message_is_logged_before_it_is_left_for_redrive(
-    db_engine: AsyncEngine, captured_logs: list[dict[str, Any]]
+async def test_a_malformed_message_has_a_span_and_a_correlated_log(
+    db_engine: AsyncEngine,
+    exporter: InMemorySpanExporter,
+    captured_logs: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(worker, "tracer", _local_tracer(exporter))
     with pytest.raises(MalformedMessageError):
         await process_message(
             {"MessageId": "bad-1", "Body": "not json"},
@@ -330,6 +338,11 @@ async def test_a_malformed_message_is_logged_before_it_is_left_for_redrive(
 
     (log,) = [e for e in captured_logs if e["event"] == "message_malformed"]
     assert log["message_id"] == "bad-1"
+    (span,) = exporter.get_finished_spans()
+    assert span.name == "worker.process_message"
+    assert span.status.status_code == StatusCode.ERROR
+    assert log["trace_id"] == format(span.context.trace_id, "032x")
+    assert log["span_id"] == format(span.context.span_id, "016x")
 
 
 @pytest.mark.asyncio
@@ -443,3 +456,41 @@ async def test_a_failing_publisher_round_is_logged_inside_an_errored_span(
     (log,) = [e for e in captured_logs if e["event"] == "outbox_publisher_round_failed"]
     assert log["trace_id"] == format(span.context.trace_id, "032x")
     assert log["span_id"] == format(span.context.span_id, "016x")
+
+
+@pytest.mark.asyncio
+async def test_a_single_failed_send_marks_the_publish_span_even_though_the_round_continues(
+    db_engine: AsyncEngine,
+    db_session: AsyncSession,
+    exporter: InMemorySpanExporter,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _add_pending(db_session, 3)
+
+    class FlakySqs:
+        calls = 0
+
+        def send_message(self, *, QueueUrl: str, MessageBody: str) -> object:  # noqa: N803
+            FlakySqs.calls += 1
+            if FlakySqs.calls == 2:
+                raise RuntimeError("sqs throttled")
+            return {}
+
+    monkeypatch.setattr(outbox_publisher, "tracer", _local_tracer(exporter))
+    rounds = iter([False, True])
+
+    await run_outbox_publisher(
+        async_sessionmaker(db_engine, expire_on_commit=False),
+        FlakySqs(),
+        "queue",
+        0,
+        10,
+        lambda: next(rounds),
+    )
+
+    (span,) = exporter.get_finished_spans()
+    assert span.status.status_code == StatusCode.ERROR
+    assert span.attributes is not None
+    assert span.attributes["published_count"] == 2
+    assert span.attributes["failed_count"] == 1
+    assert any(event.name == "exception" for event in span.events)

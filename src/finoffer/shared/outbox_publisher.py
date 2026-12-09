@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Protocol
 
 import structlog
+from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -64,6 +65,7 @@ async def publish_pending(
         .with_for_update(skip_locked=True)
     )
     published = 0
+    failed = 0
     for event in result.scalars().all():
         try:
             await asyncio.to_thread(
@@ -71,12 +73,19 @@ async def publish_pending(
                 QueueUrl=queue_url,
                 MessageBody=build_message_body(event),
             )
-        except Exception:
+        except Exception as exc:
             logger.exception("outbox_publish_failed", event_id=str(event.id))
+            # The round carries on, but its span must not be exported as a clean success.
+            span = trace.get_current_span()
+            span.record_exception(exc)
+            span.set_status(Status(StatusCode.ERROR))
+            failed += 1
             continue
         event.status = OutboxStatus.PUBLISHED.value
         event.published_at = datetime.now(UTC)
         published += 1
+    if failed:
+        trace.get_current_span().set_attribute("failed_count", failed)
     return published
 
 

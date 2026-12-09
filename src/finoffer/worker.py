@@ -41,6 +41,36 @@ async def process_message(
     session_factory: async_sessionmaker[AsyncSession] = AsyncSessionFactory,
 ) -> ProcessOutcome:
     """Process a single SQS message. Idempotent: redelivery never repeats a transition."""
+    message_id = message.get("MessageId")
+    # The span opens before the message is parsed, so even a malformed delivery has a span
+    # and its logs carry trace_id and span_id.
+    with tracer.start_as_current_span("worker.process_message") as span:
+        span.set_attributes(_message_attributes(message))
+        body = _parse_body(message)
+
+        # Bound to logs and spans only if they are real UUIDs: an arbitrary value in a
+        # malformed message must not reach telemetry. Invalid values are simply omitted.
+        context = {
+            key: value
+            for key in ("correlation_id", "tenant_id")
+            if (value := _uuid_or_none(body.get(key)))
+        }
+        span.set_attributes(context)
+
+        with bound_contextvars(**context):
+            try:
+                outcome = await process_proposal_message(session_factory, body)
+            except Exception:
+                # Logged here, inside the scope, so the failure carries correlation_id,
+                # tenant_id, trace_id and span_id. The poller only decides what to do next.
+                logger.exception("message_processing_failed", message_id=message_id)
+                raise
+            span.set_attribute("outcome", outcome.value)
+            logger.info("message_processed", message_id=message_id, outcome=outcome.value)
+            return outcome
+
+
+def _parse_body(message: dict) -> dict:  # type: ignore[type-arg]
     try:
         body = json.loads(message["Body"])
     except (KeyError, TypeError, json.JSONDecodeError) as exc:
@@ -49,30 +79,7 @@ async def process_message(
     if not isinstance(body, dict):
         logger.warning("message_malformed", message_id=message.get("MessageId"))
         raise MalformedMessageError("message body must be a JSON object")
-
-    # Bound to logs and spans only if they are real UUIDs: an arbitrary value in a malformed
-    # message must not reach telemetry. Invalid values are simply omitted.
-    context = {
-        key: value
-        for key in ("correlation_id", "tenant_id")
-        if (value := _uuid_or_none(body.get(key)))
-    }
-
-    with (
-        bound_contextvars(**context),
-        tracer.start_as_current_span("worker.process_message") as span,
-    ):
-        span.set_attributes({**context, **_message_attributes(message)})
-        try:
-            outcome = await process_proposal_message(session_factory, body)
-        except Exception:
-            # Logged here, inside the scope, so the failure carries correlation_id,
-            # tenant_id, trace_id and span_id. The poller only decides what to do next.
-            logger.exception("message_processing_failed", message_id=message.get("MessageId"))
-            raise
-        span.set_attribute("outcome", outcome.value)
-        logger.info("message_processed", message_id=message.get("MessageId"), outcome=outcome.value)
-        return outcome
+    return body
 
 
 def _uuid_or_none(value: object) -> str | None:
