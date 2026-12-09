@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import signal
+import time
 import uuid
 
 import structlog
@@ -21,6 +22,7 @@ from finoffer.modules.application_workflow.processor import (
     ProcessOutcome,
     process_proposal_message,
 )
+from finoffer.shared import metrics
 from finoffer.shared.outbox_publisher import run_outbox_publisher
 from finoffer.shared.structured_logging import configure_logging
 from finoffer.shared.telemetry import setup_telemetry, tracer
@@ -58,13 +60,16 @@ async def process_message(
         span.set_attributes(context)
 
         with bound_contextvars(**context):
+            started = time.perf_counter()
             try:
                 outcome = await process_proposal_message(session_factory, body)
             except Exception:
+                metrics.app_metrics.messages_failed.add(1)
                 # Logged here, inside the scope, so the failure carries correlation_id,
                 # tenant_id, trace_id and span_id. The poller only decides what to do next.
                 logger.exception("message_processing_failed", message_id=message_id)
                 raise
+            _record_outcome(outcome, context.get("tenant_id"), time.perf_counter() - started)
             span.set_attribute("outcome", outcome.value)
             logger.info("message_processed", message_id=message_id, outcome=outcome.value)
             return outcome
@@ -75,11 +80,21 @@ def _parse_body(message: dict) -> dict:  # type: ignore[type-arg]
         body = json.loads(message["Body"])
     except (KeyError, TypeError, json.JSONDecodeError) as exc:
         logger.warning("message_malformed", message_id=message.get("MessageId"))
+        metrics.app_metrics.messages_failed.add(1)
         raise MalformedMessageError("message body is not valid JSON") from exc
     if not isinstance(body, dict):
         logger.warning("message_malformed", message_id=message.get("MessageId"))
+        metrics.app_metrics.messages_failed.add(1)
         raise MalformedMessageError("message body must be a JSON object")
     return body
+
+
+def _record_outcome(outcome: ProcessOutcome, tenant_id: str | None, seconds: float) -> None:
+    metrics.app_metrics.messages_processed.add(1, {"outcome": outcome.value})
+    if outcome in (ProcessOutcome.APPROVED, ProcessOutcome.REJECTED):
+        attributes = {"outcome": outcome.value, **({"tenant_id": tenant_id} if tenant_id else {})}
+        metrics.app_metrics.proposals_processed.add(1, attributes)
+        metrics.app_metrics.proposal_processing_seconds.record(seconds, attributes)
 
 
 def _uuid_or_none(value: object) -> str | None:

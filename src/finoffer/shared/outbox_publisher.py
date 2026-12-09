@@ -15,9 +15,10 @@ from typing import Protocol
 import structlog
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from finoffer.shared import metrics
 from finoffer.shared.outbox import OutboxEvent, OutboxStatus
 from finoffer.shared.telemetry import tracer
 
@@ -89,6 +90,23 @@ async def publish_pending(
     return published
 
 
+async def outbox_lag(session: AsyncSession) -> tuple[int, float]:
+    """How many events are still pending and how old the oldest is, in seconds."""
+    row = (
+        await session.execute(
+            select(func.count(), func.min(OutboxEvent.created_at)).where(
+                OutboxEvent.status == OutboxStatus.PENDING.value
+            )
+        )
+    ).one()
+    pending, oldest = int(row[0]), row[1]
+    if oldest is None:
+        return 0, 0.0
+    if oldest.tzinfo is None:
+        oldest = oldest.replace(tzinfo=UTC)
+    return pending, max(0.0, (datetime.now(UTC) - oldest).total_seconds())
+
+
 async def run_outbox_publisher(
     session_factory: async_sessionmaker[AsyncSession],
     sqs: SqsSender,
@@ -103,6 +121,9 @@ async def run_outbox_publisher(
                 async with session_factory() as session:
                     count = await publish_pending(session, sqs, queue_url, batch_size)
                     await session.commit()
+                    pending, oldest_age = await outbox_lag(session)
+                metrics.app_metrics.outbox_events_published.add(count)
+                metrics.app_metrics.set_outbox_lag(pending, oldest_age)
                 span.set_attribute("batch_size", batch_size)
                 span.set_attribute("published_count", count)
                 if count:

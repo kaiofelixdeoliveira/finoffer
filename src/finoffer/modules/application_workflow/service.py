@@ -9,6 +9,8 @@ from finoffer.modules.audit.models import ActorType
 from finoffer.modules.audit.service import record_audit_event
 from finoffer.modules.customer.service import get_customer
 from finoffer.modules.product_catalog.service import get_product
+from finoffer.shared import metrics
+from finoffer.shared.metrics import tenant_attributes
 from finoffer.shared.outbox import OutboxEvent
 
 AGGREGATE = "application"
@@ -71,6 +73,7 @@ async def create_application(
         },
     )
     await db.refresh(application)
+    metrics.app_metrics.proposals_requested.add(1, tenant_attributes(tenant_id))
     return application
 
 

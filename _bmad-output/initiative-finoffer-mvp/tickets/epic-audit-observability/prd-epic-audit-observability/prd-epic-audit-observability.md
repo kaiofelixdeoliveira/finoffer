@@ -80,7 +80,7 @@ Falhas são registradas **dentro** da span em que ocorrem (mensagem do worker e 
 | Métrica | Tipo | Origem |
 |---|---|---|
 | Requisições por segundo, taxa de erros 4xx/5xx e latência p50/p95/p99 | Counter e Histogram | Auto-instrumentação do FastAPI, com `MeterProvider` configurado |
-| Conexões abertas no pool do banco | Observable gauge | Pool do engine SQLAlchemy |
+| Conexões do pool do banco, por estado (`idle` e `used`) | Observable | Instrumentação do SQLAlchemy (`db.client.connection.count`), com `meter_provider` |
 | Mensagens processadas | Counter | Worker |
 | Mensagens com falha | Counter | Worker |
 | Eventos de Outbox publicados | Counter | Publisher |
@@ -152,7 +152,7 @@ Sem PII em nenhum rótulo. `tenant_id` como atributo, conforme o RFC-003 §9.
 19. **Worker:** Given mensagens processadas e uma com falha, Then os contadores de processadas e de falha refletem os valores.
 20. **Contadores de negócio:** Given propostas solicitadas e processadas, Then os contadores refletem os resultados.
 21. **Latência e Outbox:** Given o processamento, Then o histograma, o gauge de pendentes e o de atraso têm valores.
-22. **Pool do banco:** Given um engine com pool, Then o gauge de conexões abertas reflete o pool.
+22. **Pool do banco:** Given um engine com pool e uma conexão em uso, Then a métrica de conexões por estado mostra uma conexão `used`.
 23. **Ofertas:** Given `GET /v1/offers` com 3 ofertas e outro com 0, Then `ofertas servidas` soma 3 e as requisições de recomendação somam 2.
 24. **Flag desligada:** Given `otel_enabled=false`, Then registrar métricas é no-op.
 
