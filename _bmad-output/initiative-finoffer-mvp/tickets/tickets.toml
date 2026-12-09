@@ -47,3 +47,11 @@ title = "Application Workflow"
 description = "Solicitação e processamento assíncrono de propostas via Outbox + SQS + worker, com consulta de status. Decisão determinística reutilizando o engine de eligibility."
 covers = ["R6"]
 after = [{ epic = 3, needs = "engine de eligibility para a decisão do worker" }, { epic = 4, needs = "oferta recomendada como origem da solicitação" }]
+
+[[epic]]
+id = 7
+slug = "epic-audit-observability"
+title = "Audit & Observability"
+description = "Trilha de auditoria do ciclo de vida da proposta (RFC-005) e métricas operacionais e de negócio por OpenTelemetry (RFC-003). Sem router de auditoria e sem infraestrutura AWS."
+covers = ["R8"]
+after = [{ epic = 6, needs = "transições de proposta a auditar (RFC-004, decisão 4)" }]

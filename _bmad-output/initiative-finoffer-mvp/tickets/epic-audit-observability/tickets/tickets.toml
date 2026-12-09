@@ -1,0 +1,35 @@
+# epic-audit-observability — story breakdown
+# AUD-01, AUD-02 e AUD-05 dependem do RFC-005 aceito. AUD-03 e AUD-04 seguem o RFC-003 (aceito).
+
+[[story]]
+id = 1
+slug = "story-aud-01-modelo-servico-auditoria"
+title = "Modelo e serviço de auditoria"
+covers = ["R8"]
+
+[[story]]
+id = 2
+slug = "story-aud-02-auditar-ciclo-proposta"
+title = "Auditar o ciclo de vida da proposta"
+covers = ["R8"]
+after = [1]
+
+[[story]]
+id = 3
+slug = "story-aud-03-fundacao-observabilidade"
+title = "Fundação de observabilidade (OpenTelemetry)"
+covers = ["R8"]
+
+[[story]]
+id = 4
+slug = "story-aud-04-metricas"
+title = "Métricas operacionais e de negócio"
+covers = ["R8"]
+after = [3]
+
+[[story]]
+id = 5
+slug = "story-aud-05-hardening"
+title = "Hardening: tenant isolation, trilha completa e ausência de PII"
+covers = ["R8"]
+after = [2, 4]
