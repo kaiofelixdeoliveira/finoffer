@@ -3,7 +3,7 @@ title: 'APP-04 — Hardening: tenant isolation, fluxo completo e transições'
 type: feature
 ticket: 4
 created: '2026-12-09'
-status: built
+status: done
 baseline_revision: '9d98c66'
 route: oneshot
 route_source: auto

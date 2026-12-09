@@ -3,7 +3,7 @@ title: 'APP-02 — Outbox Publisher'
 type: feature
 ticket: 2
 created: '2026-12-09'
-status: built
+status: done
 baseline_revision: 'bee95cb'
 route: full
 route_source: auto

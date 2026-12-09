@@ -3,7 +3,7 @@ title: 'APP-03 — Worker: processar proposta'
 type: feature
 ticket: 3
 created: '2026-12-09'
-status: built
+status: done
 baseline_revision: 'abbfba9'
 route: full
 route_source: auto
