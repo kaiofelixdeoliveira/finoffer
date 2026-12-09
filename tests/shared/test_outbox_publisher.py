@@ -169,3 +169,21 @@ async def test_run_loop_publishes_and_stops_when_asked(
         )
     ).scalar_one()
     assert stored.status == "PUBLISHED"
+
+
+@pytest.mark.asyncio
+async def test_non_positive_batch_size_is_rejected(db_session: AsyncSession) -> None:
+    await _add_event(db_session)
+
+    with pytest.raises(ValueError, match="batch_size"):
+        await publish_pending(db_session, FakeSqs(), QUEUE, batch_size=0)
+
+
+@pytest.mark.parametrize("field", ["outbox_batch_size", "outbox_poll_interval_seconds"])
+def test_settings_reject_non_positive_outbox_values(field: str) -> None:
+    from pydantic import ValidationError
+
+    from finoffer.config import Settings
+
+    with pytest.raises(ValidationError):
+        Settings(**{field: 0})

@@ -11,8 +11,6 @@ import signal
 import structlog
 
 from finoffer.config import settings
-from finoffer.database import AsyncSessionFactory
-from finoffer.shared.outbox_publisher import run_outbox_publisher
 
 logger = structlog.get_logger(__name__)
 
@@ -87,24 +85,7 @@ async def main() -> None:
             await asyncio.sleep(1)
         return
 
-    import boto3
-
-    sqs = boto3.client(
-        "sqs",
-        region_name=settings.aws_region,
-        endpoint_url=settings.aws_endpoint_url,
-    )
-    await asyncio.gather(
-        poll_sqs(),
-        run_outbox_publisher(
-            AsyncSessionFactory,
-            sqs,
-            settings.sqs_proposal_queue_url,
-            settings.outbox_poll_interval_seconds,
-            settings.outbox_batch_size,
-            lambda: _shutdown,
-        ),
-    )
+    await poll_sqs()
     logger.info("worker_stopped")
 
 

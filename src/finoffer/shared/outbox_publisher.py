@@ -49,6 +49,8 @@ async def publish_pending(
     Returns how many were published. A failed send leaves that event PENDING for the
     next round and does not stop the rest of the batch. The caller commits.
     """
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
     if not queue_url:
         return 0
 
