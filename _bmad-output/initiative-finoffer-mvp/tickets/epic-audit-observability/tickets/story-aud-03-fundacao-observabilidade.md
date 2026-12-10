@@ -36,12 +36,12 @@ Com `otel_enabled=false`, nada é instrumentado e o app inicia; com `true`, Fast
 7. **Falhas com contexto**: uma mensagem do worker ou uma rodada do publisher que falha é registrada dentro da span, com `trace_id`, `span_id` e a exceção formatada, e a span fica marcada como erro.
 8. **Resiliência**: collector indisponível não impede o startup nem derruba requisições.
 
-> Fora desta story, até o ADR-012 ser aceito: gerar um `request_id`, propagá-lo ao worker pelo payload do Outbox, aceitar o `X-Request-Id` do cliente e devolvê-lo na resposta.
+> Fora desta story, até o follow-up do ADR-012 (aceito, ainda não implementado): gerar um `request_id`, propagá-lo ao worker pelo payload do Outbox, aceitar o `X-Request-Id` do cliente e devolvê-lo na resposta.
 
 ## Constraints
 
 - Segue o RFC-003 (aceito); não depende do RFC-005.
-- A propagação do `request_id` ao worker depende do ADR-012 (Proposto) e não faz parte desta story.
+- A propagação do `request_id` ao worker está decidida no ADR-012 (Aceito) e ficou para um follow-up, fora desta story.
 - `tenant_id` apenas de `get_tenant_id()`, nunca do body.
 - Sem router no módulo `audit` (AGENTS.md).
 - Sem PII em eventos de auditoria, spans, rótulos de métrica e logs.

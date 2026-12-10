@@ -90,7 +90,7 @@ async def test_api_logs_carry_the_tenant_and_no_request_identifier(
 
     (log,) = _handled(captured_logs)
     assert log["tenant_id"] == str(TEST_TENANT_ID)
-    # No request id is emitted until ADR-012 is accepted (RFC-003 §7.1 vs ADR-007/RFC-004).
+    # No request id is emitted until the ADR-012 follow-up lands (accepted, not yet implemented).
     assert not {"request_id", "correlation_id"} & set(log)
 
 
@@ -291,7 +291,7 @@ async def test_the_outbox_payload_does_not_carry_a_request_id_yet(
 ) -> None:
     _, _, event = await _application_message(client, db_session)
 
-    assert "request_id" not in event.payload  # contract change pending ADR-012
+    assert "request_id" not in event.payload  # ADR-012 is accepted; this flips when the follow-up lands
 
 
 @pytest.mark.asyncio

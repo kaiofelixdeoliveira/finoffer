@@ -6,8 +6,8 @@ and ``span_id``. This middleware only guarantees that nothing bound during one r
 still bound during the next one handled by the same task.
 
 No request identifier is emitted. RFC-003 §7.1 names the HTTP-generated id ``correlation_id``,
-while ADR-007 and RFC-004 already use that name for the outbox idempotency key; ADR-012
-(Proposto) holds the decision, and ``request_id`` waits for it.
+while ADR-007 and RFC-004 already use that name for the outbox idempotency key. ADR-012
+(Aceito) settles it with a distinct ``request_id``; its implementation is still pending.
 """
 
 from starlette.types import ASGIApp, Receive, Scope, Send
