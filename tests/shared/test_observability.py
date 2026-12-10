@@ -291,7 +291,8 @@ async def test_the_outbox_payload_does_not_carry_a_request_id_yet(
 ) -> None:
     _, _, event = await _application_message(client, db_session)
 
-    assert "request_id" not in event.payload  # ADR-012 is accepted; this flips when the follow-up lands
+    # ADR-012 is accepted; this assertion flips when the follow-up lands.
+    assert "request_id" not in event.payload
 
 
 @pytest.mark.asyncio

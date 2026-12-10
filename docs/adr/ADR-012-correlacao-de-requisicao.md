@@ -1,7 +1,8 @@
 # ADR-012 — Correlação de requisição (`request_id`) e propagação ao worker
 
-**Status:** Proposto  
-**Data:** 2026-12-09
+**Status:** Aceito  
+**Data:** 2026-12-09  
+**Aprovação:** 2026-12-10
 
 ---
 
