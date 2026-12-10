@@ -1,7 +1,8 @@
 # ADR-012 — Correlação de requisição (`request_id`) e propagação ao worker
 
-**Status:** Proposto  
-**Data:** 2026-12-09
+**Status:** Aceito  
+**Data:** 2026-12-09  
+**Aprovação:** 2026-12-10
 
 ---
 
@@ -16,7 +17,7 @@ No Application Workflow (R6) o segundo significado já está implementado. Não 
 
 O AUD-03 **não emite nenhum identificador de requisição**: emitir um `request_id` próprio seria divergir do nome que o RFC-003 usa, e emitir `correlation_id` aumentaria a ambiguidade. Os logs da API trazem `trace_id`, `span_id` e `tenant_id`, e os do worker `trace_id`, `span_id`, `tenant_id` e o `correlation_id` da mensagem. A geração do id, a propagação ao worker e o tratamento do cabeçalho do cliente dependem desta decisão e **não foram implementados**.
 
-## Decisão proposta
+## Decisão
 
 1. **Dois identificadores distintos.** `correlation_id` continua sendo a chave de idempotência (id da linha de Outbox). `request_id` é o identificador de correlação de requisição do RFC-003 §7.1.
 2. **Gerar um `request_id` no servidor** na entrada HTTP e ligá-lo aos logs e à span do servidor.
@@ -29,22 +30,36 @@ A regra do item 4 existe porque um valor livre enviado pelo cliente e gravado em
 
 | Alternativa | Prós | Contras | Decisão |
 |---|---|---|---|
-| **A. Dois identificadores, propagação pelo payload** | Preserva a idempotência; reaproveita o Outbox | Nome diferente do RFC-003 | **Proposta** |
+| **A. Dois identificadores, propagação pelo payload** | Preserva a idempotência; reaproveita o Outbox | Nome diferente do RFC-003 | **Escolhida** |
 | B. Reusar `correlation_id` para as duas coisas | Segue o RFC-003 ao pé da letra | Quebra a idempotência do worker (RFC-004) | Rejeitada |
 | C. Propagar por atributo de mensagem SQS | É o que o RFC-003 cita | O publisher envia só o corpo; exige mudar o publisher e a mensagem | Rejeitada para o MVP |
-| D. Não propagar ao worker | Nenhuma mudança de contrato | Sem correlação entre a requisição e o processamento assíncrono | Estado atual, até a decisão |
-| E. Ignorar sempre o `X-Request-Id` do cliente | Elimina o risco de dado pessoal | Perde a correlação com o sistema do cliente | Alternativa ao item 4 |
+| D. Não propagar ao worker | Nenhuma mudança de contrato | Sem correlação entre a requisição e o processamento assíncrono | Estado até a implementação |
+| E. Ignorar sempre o `X-Request-Id` do cliente | Elimina o risco de dado pessoal | Perde a correlação com o sistema do cliente | Rejeitada (o item 4 trata o risco) |
+
+## Decisões da Aceitação
+
+A decisão foi aceita como recomendada, com os quatro itens:
+
+1. Dois identificadores distintos: `correlation_id` (chave de idempotência do Outbox) e `request_id` (correlação de requisição).
+2. O servidor gera um `request_id` na entrada HTTP e o liga aos logs e à span do servidor.
+3. O `request_id` é propagado ao worker no payload do evento de Outbox.
+4. O `X-Request-Id` do cliente só é aceito se for um UUID canônico, qualquer outro valor é substituído por um UUID gerado, e o valor adotado é devolvido no cabeçalho `X-Request-Id` da resposta.
 
 ## Consequências
 
-Se aceita:
-
 - A API passa a gerar e emitir `request_id` em logs e spans.
-- O payload do evento `proposal_submitted` ganha o campo `request_id`. É uma mudança de contrato entre a API e o worker.
+- O payload do evento `proposal_submitted` ganha o campo `request_id`, uma mudança de contrato entre a API e o worker.
 - A API passa a devolver `X-Request-Id`, uma mudança pequena no contrato público.
-- O trabalho restante é pequeno: um middleware que gera o id, gravá-lo no payload, lê-lo no worker e tratar o cabeçalho, com os testes que hoje afirmam a ausência desse comportamento passando a afirmar sua presença.
+- O RFC-003 §7.1 continua válido na intenção. O nome do campo fica `request_id`, e `correlation_id` permanece reservado à idempotência.
 
-Se rejeitada ou alterada, nada precisa ser desfeito: o código atual não depende desta decisão.
+## Implementação pendente
+
+A decisão está aceita e **ainda não foi implementada**. O código atual não emite nenhum identificador de requisição, e os testes afirmam essa ausência (`tests/shared/test_observability.py`), que passam a afirmar a presença quando o follow-up chegar. O trabalho é pequeno: um middleware que gera ou valida o id, gravá-lo no payload, lê-lo no worker (só se for um UUID canônico, descartando o resto) e tratar o cabeçalho.
+
+Notas para a implementação, vindas do review do AUD-03:
+
+- o `X-Request-Id` precisa estar também nas respostas 500 não tratadas, que o Starlette cria por fora dos middlewares da aplicação;
+- o worker deve validar o `request_id` da mensagem antes de ligá-lo a logs e spans, como já faz com `tenant_id` e `correlation_id`.
 
 ## Referências
 

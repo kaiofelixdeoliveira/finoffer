@@ -69,7 +69,7 @@ Com `otel_enabled=true`: auto-instrumentação de FastAPI e SQLAlchemy, exporta�
 
 **Correlação.** Os logs da API trazem `trace_id`, `span_id` e `tenant_id`; os do worker trazem `trace_id`, `span_id`, `tenant_id` e o `correlation_id` da mensagem (a chave de idempotência do Outbox, ADR-007, RFC-004, RFC-005). Os identificadores da mensagem só são ligados a logs e spans se forem UUIDs válidos; valores inválidos são omitidos, para que nada arbitrário chegue à telemetria.
 
-**Nenhum identificador de requisição é emitido por este épico.** O RFC-003 §7.1 chama de `correlation_id` o id gerado na entrada HTTP, nome que os documentos aceitos do Outbox já usam para outra coisa. Gerar o id, propagá-lo ao worker, aceitar o `X-Request-Id` do cliente e devolvê-lo na resposta dependem do **ADR-012 (Proposto)** e ficam fora até ele ser aceito.
+**Nenhum identificador de requisição é emitido por este épico.** O RFC-003 §7.1 chama de `correlation_id` o id gerado na entrada HTTP, nome que os documentos aceitos do Outbox já usam para outra coisa. Gerar o id, propagá-lo ao worker, aceitar o `X-Request-Id` do cliente e devolvê-lo na resposta foram decididos no **ADR-012 (Aceito em 2026-12-10)**, mas **não são implementados por este épico**: ficam para um follow-up de implementação.
 
 Falhas são registradas **dentro** da span em que ocorrem (mensagem do worker e rodada do publisher), com a exceção formatada no JSON, para o log carregar o contexto, e a span é marcada como erro.
 

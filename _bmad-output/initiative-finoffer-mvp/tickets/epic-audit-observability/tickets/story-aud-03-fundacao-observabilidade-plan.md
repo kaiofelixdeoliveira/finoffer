@@ -26,7 +26,7 @@ review_source: pinned
 - `src/finoffer/main.py`, `src/finoffer/dependencies.py` — middleware, instrumentação, `tenant_id` no contexto de log
 - `src/finoffer/worker.py`, `src/finoffer/shared/outbox_publisher.py` — spans, contexto de log e falhas registradas dentro da span
 - `pyproject.toml`, `uv.lock` — família OpenTelemetry atualizada
-- `docs/adr/ADR-012-correlacao-de-requisicao.md` — decisão pendente (Proposto)
+- `docs/adr/ADR-012-correlacao-de-requisicao.md` — decisão aceita em 2026-12-10, implementação pendente
 - `tests/shared/test_observability.py` — 19 testes
 
 ## Implementation Notes
@@ -34,7 +34,7 @@ review_source: pinned
 - **Defeito do código anterior:** `FastAPIInstrumentor().instrument()` global só afeta apps criados depois, e o `lifespan` roda com o app já criado; o mesmo vale para o engine do SQLAlchemy. Reproduzido: app existente com a chamada antiga, zero spans; com `instrument_app(app)`, três.
 - **Dependência:** com `sqlalchemy 2.1.9`, `opentelemetry-instrumentation-sqlalchemy 0.66b2` se recusava a instrumentar (suportava `< 2.1.0`). A 0.67b1 suporta `< 2.2.0`. A família OpenTelemetry é fixada em conjunto, então os 12 pacotes subiram juntos (`1.45.2 -> 1.46.1`, `0.66b2 -> 0.67b1`). Nenhum outro pacote mudou no lock e nenhuma biblioteca nova foi adicionada.
 - **Nenhum identificador de requisição é emitido, por política.** O RFC-003 §7.1 chama de `correlation_id` o id gerado na entrada HTTP, e o ADR-007 e o RFC-004 já usam `correlation_id` como chave de idempotência do Outbox. Dois documentos aceitos em conflito só se resolvem com uma decisão registrada, e o AGENTS.md exige ADR ou RFC aceito antes de implementar. Emitir um `request_id` próprio seria divergir do RFC-003, e emitir `correlation_id` aumentaria a ambiguidade. Uma versão anterior emitia `request_id` e o review apontou isso duas vezes.
-- **Adiado até o ADR-012 ser aceito:** gerar o `request_id`, propagá-lo ao worker pelo payload do Outbox, aceitar o `X-Request-Id` do cliente e devolvê-lo na resposta. Testes afirmam a ausência desse comportamento, para ficar explícito.
+- **Adiado até o follow-up do ADR-012 (aceito, ainda não implementado):** gerar o `request_id`, propagá-lo ao worker pelo payload do Outbox, aceitar o `X-Request-Id` do cliente e devolvê-lo na resposta. Testes afirmam a ausência desse comportamento, para ficar explícito.
 - Como nenhum valor do cliente chega à telemetria, não há risco de dado pessoal pelo cabeçalho.
 - **Identificadores da mensagem validados:** o worker só liga `tenant_id` e `correlation_id` a logs e spans se forem UUIDs; valores inválidos são omitidos.
 - **Exceções formatadas:** `format_exc_info` entra na cadeia de processadores, então `logger.exception` sai com o traceback no JSON.
