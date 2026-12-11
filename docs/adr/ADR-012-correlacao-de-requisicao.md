@@ -15,7 +15,7 @@ Dois documentos aceitos usam o nome `correlation_id` para coisas diferentes:
 
 No Application Workflow (R6) o segundo significado já está implementado. Não é possível usar o mesmo nome para os dois sem quebrar a idempotência ou a correlação de requisição.
 
-Na época em que o ADR foi escrito, o AUD-03 **não emitia nenhum identificador de requisição**: emitir um `request_id` próprio seria divergir do nome que o RFC-003 usa, e emitir `correlation_id` aumentaria a ambiguidade. A geração do id, a propagação ao worker e o tratamento do cabeçalho do cliente dependiam desta decisão e foram implementados depois dela (seção Implementação).
+O AUD-03 **não emite nenhum identificador de requisição**: emitir um `request_id` próprio seria divergir do nome que o RFC-003 usa, e emitir `correlation_id` aumentaria a ambiguidade. Os logs da API trazem `trace_id`, `span_id` e `tenant_id`, e os do worker `trace_id`, `span_id`, `tenant_id` e o `correlation_id` da mensagem. A geração do id, a propagação ao worker e o tratamento do cabeçalho do cliente dependem desta decisão e **não foram implementados**.
 
 ## Decisão
 
@@ -52,14 +52,14 @@ A decisão foi aceita como recomendada, com os quatro itens:
 - A API passa a devolver `X-Request-Id`, uma mudança pequena no contrato público.
 - O RFC-003 §7.1 continua válido na intenção. O nome do campo fica `request_id`, e `correlation_id` permanece reservado à idempotência.
 
-## Implementação
+## Implementação pendente
 
-Implementada no follow-up do ADR (depois do fechamento do épico de R8):
+A decisão está aceita e **ainda não foi implementada**. O código atual não emite nenhum identificador de requisição, e os testes afirmam essa ausência (`tests/shared/test_observability.py`), que passam a afirmar a presença quando o follow-up chegar. O trabalho é pequeno: um middleware que gera ou valida o id, gravá-lo no payload, lê-lo no worker (só se for um UUID canônico, descartando o resto) e tratar o cabeçalho.
 
-- `RequestContextMiddleware` gera o `request_id` ou adota o `X-Request-Id` do cliente apenas se for um UUID canônico (normalizado em minúsculas), liga o id aos logs e à span do servidor e o devolve no cabeçalho da resposta.
-- `application_workflow/service.py` grava o `request_id` no payload do evento `proposal_submitted`. O `correlation_id` continua sendo o id da linha de Outbox.
-- O worker lê o `request_id` do payload e o liga a logs e spans **somente se for um UUID canônico**, como já faz com `tenant_id` e `correlation_id`. Mensagens antigas, sem o campo, continuam sendo processadas.
-- As respostas 500 não tratadas também devolvem o cabeçalho. O Starlette as cria em `ServerErrorMiddleware`, por fora de qualquer middleware da aplicação, então um `exception_handler(Exception)` reaproveita o id guardado no `scope` e mantém o corpo padrão `Internal Server Error`.
+Notas para a implementação, vindas do review do AUD-03:
+
+- o `X-Request-Id` precisa estar também nas respostas 500 não tratadas, que o Starlette cria por fora dos middlewares da aplicação;
+- o worker deve validar o `request_id` da mensagem antes de ligá-lo a logs e spans, como já faz com `tenant_id` e `correlation_id`.
 
 ## Referências
 

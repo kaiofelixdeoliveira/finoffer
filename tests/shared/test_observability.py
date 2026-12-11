@@ -233,6 +233,13 @@ async def test_the_real_app_returns_a_request_id_on_every_response(client: Async
 
 
 @pytest.mark.asyncio
+async def test_browsers_may_read_the_request_id_header_cross_origin(client: AsyncClient) -> None:
+    r = await client.get("/health", headers={"Origin": "http://localhost:3000"})
+
+    assert REQUEST_ID_HEADER in r.headers.get("access-control-expose-headers", "")
+
+
+@pytest.mark.asyncio
 async def test_request_context_does_not_leak_into_the_next_request(
     captured_logs: list[dict[str, Any]],
 ) -> None:

@@ -14,7 +14,11 @@ from finoffer.modules.eligibility.router import router as eligibility_router
 from finoffer.modules.offer_management.router import router as offer_router
 from finoffer.modules.product_catalog.router import router as catalog_router
 from finoffer.modules.recommendation.router import router as recommendation_router
-from finoffer.shared.request_context import RequestContextMiddleware, unhandled_exception_handler
+from finoffer.shared.request_context import (
+    REQUEST_ID_HEADER,
+    RequestContextMiddleware,
+    unhandled_exception_handler,
+)
 from finoffer.shared.structured_logging import configure_logging
 from finoffer.shared.telemetry import setup_telemetry
 
@@ -43,6 +47,7 @@ app.add_middleware(
     allow_origins=["*"] if settings.is_development else [],
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=[REQUEST_ID_HEADER],
 )
 app.add_middleware(RequestContextMiddleware)
 app.add_exception_handler(Exception, unhandled_exception_handler)
