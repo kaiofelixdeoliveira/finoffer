@@ -24,6 +24,7 @@ from finoffer.modules.application_workflow.processor import (
 )
 from finoffer.shared import metrics
 from finoffer.shared.outbox_publisher import run_outbox_publisher
+from finoffer.shared.request_context import valid_request_id
 from finoffer.shared.structured_logging import configure_logging
 from finoffer.shared.telemetry import setup_telemetry, tracer
 
@@ -57,6 +58,10 @@ async def process_message(
             for key in ("correlation_id", "tenant_id")
             if (value := _uuid_or_none(body.get(key)))
         }
+        # ADR-012: set by the API at ingress. Kept only if it is still a canonical UUID.
+        payload = body.get("payload")
+        if isinstance(payload, dict) and (rid := valid_request_id(payload.get("request_id"))):
+            context["request_id"] = rid
         span.set_attributes(context)
 
         with bound_contextvars(**context):

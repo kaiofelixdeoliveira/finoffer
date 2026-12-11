@@ -12,6 +12,7 @@ from finoffer.modules.product_catalog.service import get_product
 from finoffer.shared import metrics
 from finoffer.shared.metrics import tenant_attributes
 from finoffer.shared.outbox import OutboxEvent
+from finoffer.shared.request_context import current_request_id
 
 AGGREGATE = "application"
 EVENT_SUBMITTED = "proposal_submitted"
@@ -52,6 +53,8 @@ async def create_application(
                 str(payload.recommendation_id) if payload.recommendation_id else None
             ),
             "initial_status": ApplicationStatus.PENDING.value,
+            # ADR-012: lets the worker correlate its logs and spans with the originating request.
+            **({"request_id": request_id} if (request_id := current_request_id()) else {}),
         },
     )
     # The application, its outbox row and its audit row share the request transaction:

@@ -64,11 +64,15 @@ def _tenant_client(tenant_id: uuid.UUID) -> AsyncClient:
     )
 
 
-async def _request(client: AsyncClient, cpf: str, slug: str) -> uuid.UUID:
+async def _request(
+    client: AsyncClient, cpf: str, slug: str, headers: dict[str, str] | None = None
+) -> uuid.UUID:
     customer = {**CUSTOMER, "cpf_hash": cpf}
     cid = (await client.post("/v1/customers", json=customer)).json()["id"]
     pid = (await client.post("/v1/products", json={**OPEN_PRODUCT, "slug": slug})).json()["id"]
-    created = await client.post("/v1/applications", json={"customer_id": cid, "product_id": pid})
+    created = await client.post(
+        "/v1/applications", json={"customer_id": cid, "product_id": pid}, headers=headers
+    )
     assert created.status_code == 202, created.text
     return uuid.UUID(created.json()["id"])
 
@@ -207,9 +211,12 @@ async def test_personal_data_never_reaches_audit_spans_metrics_logs_or_the_queue
     monkeypatch.setattr(worker, "tracer", manual.get_tracer("test"))
     monkeypatch.setattr(outbox_publisher, "tracer", manual.get_tracer("test"))
 
-    app_id = await _request(client, "cpf-pii", "pii")
+    # The caller tries to smuggle personal data in through the correlation header.
+    app_id = await _request(client, "cpf-pii", "pii", {"X-Request-Id": PERSONAL["nome"]})
     sqs, outcomes = await _run_pipeline(db_session, factory)
     assert outcomes == [ProcessOutcome.APPROVED]
+    queued = json.loads(sqs.bodies[0])["payload"]["request_id"]
+    assert str(uuid.UUID(queued)) == queued  # replaced by a generated UUID
 
     audit_rows = (await db_session.execute(select(AuditEvent))).scalars().all()
     audit = [
