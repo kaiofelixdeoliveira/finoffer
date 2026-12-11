@@ -27,7 +27,13 @@ from finoffer.modules.application_workflow.processor import MalformedMessageErro
 from finoffer.shared import outbox_publisher, telemetry
 from finoffer.shared.outbox import OutboxEvent
 from finoffer.shared.outbox_publisher import build_message_body, run_outbox_publisher
-from finoffer.shared.request_context import RequestContextMiddleware
+from finoffer.shared.request_context import (
+    REQUEST_ID_HEADER,
+    RequestContextMiddleware,
+    sanitize_request_id,
+    unhandled_exception_handler,
+    valid_request_id,
+)
 from finoffer.shared.structured_logging import SHARED_PROCESSORS
 from finoffer.worker import process_message
 from tests.conftest import TEST_TENANT_ID
@@ -64,12 +70,17 @@ def _probe_app() -> FastAPI:
     """A tiny app with the real middleware and tenant dependency, to observe request logs."""
     probe = FastAPI()
     probe.add_middleware(RequestContextMiddleware)
+    probe.add_exception_handler(Exception, unhandled_exception_handler)
     log = structlog.get_logger("probe")
 
     @probe.get("/ping")
     async def ping(tenant_id: TenantId) -> dict[str, str]:
         log.info("handled_request")
         return {"ok": "true"}
+
+    @probe.get("/boom")
+    async def boom() -> dict[str, str]:
+        raise RuntimeError("unexpected")
 
     return probe
 
@@ -81,22 +92,81 @@ def _handled(logs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 # ── Request log context ───────────────────────────────────────────────────────
 
 
+def test_only_a_canonical_uuid_is_adopted_and_it_is_normalised_to_lowercase() -> None:
+    value = str(uuid.uuid4())
+
+    assert valid_request_id(value) == value
+    assert valid_request_id(value.upper()) == value
+    assert sanitize_request_id(value) == value
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        None,
+        42,
+        "",
+        CPF_LIKE,
+        "Maria da Silva",
+        "not-a-uuid",
+        "{" + str(uuid.uuid4()) + "}",
+        "urn:uuid:" + str(uuid.uuid4()),
+        uuid.uuid4().hex,
+        "a" * 500,
+    ],
+)
+def test_anything_else_is_replaced_by_a_generated_uuid(raw: object) -> None:
+    assert valid_request_id(raw) is None
+    replaced = sanitize_request_id(raw)
+    assert replaced != raw
+    assert str(uuid.UUID(replaced)) == replaced
+
+
 @pytest.mark.asyncio
-async def test_api_logs_carry_the_tenant_and_no_request_identifier(
+async def test_a_request_without_the_header_gets_a_generated_id_in_its_logs_and_response(
     captured_logs: list[dict[str, Any]],
 ) -> None:
     async with AsyncClient(transport=ASGITransport(app=_probe_app()), base_url="http://t") as c:
-        await c.get("/ping", headers={"X-Tenant-Id": str(TEST_TENANT_ID)})
+        first = await c.get("/ping", headers={"X-Tenant-Id": str(TEST_TENANT_ID)})
+        second = await c.get("/ping", headers={"X-Tenant-Id": str(TEST_TENANT_ID)})
 
-    (log,) = _handled(captured_logs)
-    assert log["tenant_id"] == str(TEST_TENANT_ID)
-    # No request id is emitted until the ADR-012 follow-up lands (accepted, not yet implemented).
-    assert not {"request_id", "correlation_id"} & set(log)
+    log_one, log_two = _handled(captured_logs)
+    assert log_one["request_id"] == first.headers[REQUEST_ID_HEADER]
+    assert log_two["request_id"] == second.headers[REQUEST_ID_HEADER]
+    assert log_one["request_id"] != log_two["request_id"]
+    assert str(uuid.UUID(log_one["request_id"])) == log_one["request_id"]
+    assert log_one["tenant_id"] == str(TEST_TENANT_ID)
+    assert "correlation_id" not in log_one  # the idempotency key keeps its own name
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("supplied", [CPF_LIKE, "Maria da Silva", str(uuid.uuid4())])
-async def test_a_client_supplied_x_request_id_never_reaches_logs_spans_or_the_response(
+async def test_a_canonical_uuid_header_is_adopted_logged_traced_and_echoed(
+    captured_logs: list[dict[str, Any]], exporter: InMemorySpanExporter
+) -> None:
+    supplied = str(uuid.uuid4())
+    probe = _probe_app()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    FastAPIInstrumentor.instrument_app(probe, tracer_provider=provider)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=probe), base_url="http://t") as c:
+            r = await c.get(
+                "/ping",
+                headers={REQUEST_ID_HEADER: supplied.upper(), "X-Tenant-Id": str(TEST_TENANT_ID)},
+            )
+    finally:
+        FastAPIInstrumentor.uninstrument_app(probe)
+
+    assert r.headers[REQUEST_ID_HEADER] == supplied
+    (log,) = _handled(captured_logs)
+    assert log["request_id"] == supplied
+    span_attributes = [dict(sp.attributes or {}) for sp in exporter.get_finished_spans()]
+    assert any(a.get("request_id") == supplied for a in span_attributes)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("supplied", [CPF_LIKE, "Maria da Silva", "x" * 300, uuid.uuid4().hex])
+async def test_an_invalid_header_is_replaced_and_never_reaches_logs_spans_or_the_response(
     captured_logs: list[dict[str, Any]], exporter: InMemorySpanExporter, supplied: str
 ) -> None:
     probe = _probe_app()
@@ -106,14 +176,67 @@ async def test_a_client_supplied_x_request_id_never_reaches_logs_spans_or_the_re
     try:
         async with AsyncClient(transport=ASGITransport(app=probe), base_url="http://t") as c:
             r = await c.get(
-                "/ping", headers={"X-Request-Id": supplied, "X-Tenant-Id": str(TEST_TENANT_ID)}
+                "/ping", headers={REQUEST_ID_HEADER: supplied, "X-Tenant-Id": str(TEST_TENANT_ID)}
             )
     finally:
         FastAPIInstrumentor.uninstrument_app(probe)
 
-    assert "x-request-id" not in {k.lower() for k in r.headers}
+    adopted = r.headers[REQUEST_ID_HEADER]
+    assert adopted != supplied
+    assert str(uuid.UUID(adopted)) == adopted
+    (log,) = _handled(captured_logs)
+    assert log["request_id"] == adopted
     span_attributes = [dict(sp.attributes or {}) for sp in exporter.get_finished_spans()]
-    assert supplied not in json.dumps([captured_logs, span_attributes], default=str)
+    assert supplied not in json.dumps(
+        [captured_logs, span_attributes, dict(r.headers)], default=str
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_unhandled_error_still_returns_the_request_id() -> None:
+    supplied = str(uuid.uuid4())
+    transport = ASGITransport(app=_probe_app(), raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://t") as c:
+        r = await c.get("/boom", headers={REQUEST_ID_HEADER: supplied})
+
+    assert r.status_code == 500
+    assert r.text == "Internal Server Error"  # Starlette's default body is unchanged
+    assert r.headers[REQUEST_ID_HEADER] == supplied
+
+
+@pytest.mark.asyncio
+async def test_an_unhandled_error_is_logged_with_the_id_the_client_received(
+    captured_logs: list[dict[str, Any]],
+) -> None:
+    transport = ASGITransport(app=_probe_app(), raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://t") as c:
+        r = await c.get("/boom?customer=Maria+da+Silva")
+
+    (log,) = [e for e in captured_logs if e["event"] == "unhandled_exception"]
+    assert log["request_id"] == r.headers[REQUEST_ID_HEADER]
+    assert log["level"] == "error"
+    assert (log["method"], log["path"]) == ("GET", "/boom")
+    assert "RuntimeError" in log["exception"] and "unexpected" in log["exception"]
+    assert "Maria" not in json.dumps(log, default=str)  # the query string is not logged
+
+
+@pytest.mark.asyncio
+async def test_the_real_app_returns_a_request_id_on_every_response(client: AsyncClient) -> None:
+    ok = await client.get("/health")
+    missing = await client.get("/v1/does-not-exist")
+
+    for response in (ok, missing):
+        assert (
+            str(uuid.UUID(response.headers[REQUEST_ID_HEADER]))
+            == response.headers[REQUEST_ID_HEADER]
+        )
+
+
+@pytest.mark.asyncio
+async def test_browsers_may_read_the_request_id_header_cross_origin(client: AsyncClient) -> None:
+    r = await client.get("/health", headers={"Origin": "http://localhost:3000"})
+
+    assert REQUEST_ID_HEADER in r.headers.get("access-control-expose-headers", "")
 
 
 @pytest.mark.asyncio
@@ -241,11 +364,13 @@ PRODUCT = {
 
 
 async def _application_message(
-    client: AsyncClient, db: AsyncSession
+    client: AsyncClient, db: AsyncSession, headers: dict[str, str] | None = None
 ) -> tuple[uuid.UUID, dict[str, Any], OutboxEvent]:
     cid = (await client.post("/v1/customers", json=CUSTOMER)).json()["id"]
     pid = (await client.post("/v1/products", json=PRODUCT)).json()["id"]
-    created = await client.post("/v1/applications", json={"customer_id": cid, "product_id": pid})
+    created = await client.post(
+        "/v1/applications", json={"customer_id": cid, "product_id": pid}, headers=headers
+    )
     assert created.status_code == 202, created.text
     event = (await db.execute(select(OutboxEvent))).scalar_one()
     await db.commit()
@@ -262,7 +387,10 @@ async def test_worker_span_and_logs_carry_the_message_context(
     captured_logs: list[dict[str, Any]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    app_id, message, event = await _application_message(client, db_session)
+    rid = str(uuid.uuid4())
+    app_id, message, event = await _application_message(
+        client, db_session, {REQUEST_ID_HEADER: rid}
+    )
     monkeypatch.setattr(worker, "tracer", _local_tracer(exporter))
     captured_logs.clear()
 
@@ -271,11 +399,13 @@ async def test_worker_span_and_logs_carry_the_message_context(
     (span,) = [s for s in exporter.get_finished_spans() if s.name == "worker.process_message"]
     assert span.attributes is not None
     assert span.attributes["correlation_id"] == str(event.id)
+    assert span.attributes["request_id"] == rid  # ADR-012: ingress id reaches the worker
     assert span.attributes["tenant_id"] == str(TEST_TENANT_ID)
     assert span.attributes["message_id"] == "m-1"
     assert span.attributes["outcome"] == "APPROVED"
     (log,) = [e for e in captured_logs if e["event"] == "message_processed"]
     assert (log["correlation_id"], log["tenant_id"]) == (str(event.id), str(TEST_TENANT_ID))
+    assert log["request_id"] == rid
     assert log["trace_id"] == format(span.context.trace_id, "032x")
     stored = await db_session.execute(
         select(Application.status)
@@ -286,13 +416,88 @@ async def test_worker_span_and_logs_carry_the_message_context(
 
 
 @pytest.mark.asyncio
-async def test_the_outbox_payload_does_not_carry_a_request_id_yet(
+async def test_the_outbox_payload_carries_the_adopted_request_id_next_to_the_idempotency_key(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    rid = str(uuid.uuid4())
+
+    _, _, event = await _application_message(client, db_session, {REQUEST_ID_HEADER: rid})
+
+    assert event.payload["request_id"] == rid
+    assert event.payload["correlation_id"] == str(event.id)  # a different identifier
+    assert event.payload["request_id"] != event.payload["correlation_id"]
+
+
+@pytest.mark.asyncio
+async def test_without_a_header_the_payload_carries_a_generated_request_id(
     client: AsyncClient, db_session: AsyncSession
 ) -> None:
     _, _, event = await _application_message(client, db_session)
 
-    # ADR-012 is accepted; this assertion flips when the follow-up lands.
-    assert "request_id" not in event.payload
+    assert str(uuid.UUID(event.payload["request_id"])) == event.payload["request_id"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("supplied", [CPF_LIKE, "Maria da Silva", "x" * 300])
+async def test_an_invalid_header_never_reaches_the_outbox_payload(
+    client: AsyncClient, db_session: AsyncSession, supplied: str
+) -> None:
+    _, _, event = await _application_message(client, db_session, {REQUEST_ID_HEADER: supplied})
+
+    assert supplied not in json.dumps(event.payload)
+    assert str(uuid.UUID(event.payload["request_id"])) == event.payload["request_id"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tampered", [CPF_LIKE, "Maria da Silva", 12345, None])
+async def test_a_tampered_request_id_in_the_message_is_dropped_by_the_worker(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    db_engine: AsyncEngine,
+    exporter: InMemorySpanExporter,
+    captured_logs: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    tampered: object,
+) -> None:
+    _, message, _ = await _application_message(client, db_session)
+    body = json.loads(message["Body"])
+    body["payload"]["request_id"] = tampered
+    monkeypatch.setattr(worker, "tracer", _local_tracer(exporter))
+    captured_logs.clear()
+
+    await process_message(
+        {**message, "Body": json.dumps(body)}, async_sessionmaker(db_engine, expire_on_commit=False)
+    )
+
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    assert "request_id" not in span.attributes
+    (log,) = [e for e in captured_logs if e["event"] == "message_processed"]
+    assert "request_id" not in log
+    assert str(tampered) not in json.dumps([dict(span.attributes), captured_logs], default=str)
+
+
+@pytest.mark.asyncio
+async def test_a_message_from_before_adr_012_without_a_request_id_is_still_processed(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    db_engine: AsyncEngine,
+    exporter: InMemorySpanExporter,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, message, _ = await _application_message(client, db_session)
+    body = json.loads(message["Body"])
+    del body["payload"]["request_id"]
+    monkeypatch.setattr(worker, "tracer", _local_tracer(exporter))
+
+    outcome = await process_message(
+        {**message, "Body": json.dumps(body)}, async_sessionmaker(db_engine, expire_on_commit=False)
+    )
+
+    assert outcome.value == "APPROVED"
+    (span,) = exporter.get_finished_spans()
+    assert span.attributes is not None
+    assert "request_id" not in span.attributes
 
 
 @pytest.mark.asyncio

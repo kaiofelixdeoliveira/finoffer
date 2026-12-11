@@ -69,7 +69,11 @@ Com `otel_enabled=true`: auto-instrumentação de FastAPI e SQLAlchemy, exporta�
 
 **Correlação.** Os logs da API trazem `trace_id`, `span_id` e `tenant_id`; os do worker trazem `trace_id`, `span_id`, `tenant_id` e o `correlation_id` da mensagem (a chave de idempotência do Outbox, ADR-007, RFC-004, RFC-005). Os identificadores da mensagem só são ligados a logs e spans se forem UUIDs válidos; valores inválidos são omitidos, para que nada arbitrário chegue à telemetria.
 
-**Nenhum identificador de requisição é emitido por este épico.** O RFC-003 §7.1 chama de `correlation_id` o id gerado na entrada HTTP, nome que os documentos aceitos do Outbox já usam para outra coisa. Gerar o id, propagá-lo ao worker, aceitar o `X-Request-Id` do cliente e devolvê-lo na resposta foram decididos no **ADR-012 (Aceito em 2026-12-10)**, mas **não são implementados por este épico**: ficam para um follow-up de implementação.
+**Identificador de requisição (ADR-012, Aceito em 2026-12-10).** O RFC-003 §7.1 chama de `correlation_id` o id gerado na entrada HTTP, nome que os documentos aceitos do Outbox já usam para a chave de idempotência. O ADR-012 resolve com um identificador distinto, `request_id`, implementado em um follow-up depois do fechamento do épico:
+
+- gerado na entrada HTTP, ou adotado do `X-Request-Id` do cliente **somente se for um UUID canônico**; qualquer outro valor é substituído por um UUID gerado;
+- ligado aos logs e à span do servidor, e devolvido no cabeçalho `X-Request-Id` da resposta, inclusive nas respostas 500 não tratadas;
+- gravado no payload do evento de Outbox e lido pelo worker, que o liga a logs e spans somente se for um UUID canônico.
 
 Falhas são registradas **dentro** da span em que ocorrem (mensagem do worker e rodada do publisher), com a exceção formatada no JSON, para o log carregar o contexto, e a span é marcada como erro.
 
@@ -142,8 +146,8 @@ Sem PII em nenhum rótulo. `tenant_id` como atributo, conforme o RFC-003 §9.
 12. **Flag ligada:** Given `otel_enabled=true`, Then FastAPI e SQLAlchemy geram spans (exporter em memória).
 13. **Logs correlacionados:** Given um log da API com um span ativo, Then `trace_id`, `span_id` e `tenant_id` presentes.
 14. **Spans manuais:** Given o worker e o publisher, Then um span por mensagem e por rodada.
-15. **Sem valor do cliente na telemetria:** Given o cabeçalho `X-Request-Id` com qualquer valor, Then ele não aparece em logs, spans nem na resposta.
-16. **Identificadores da mensagem validados:** Given uma mensagem com `tenant_id` ou `correlation_id` que não é UUID, Then o valor é omitido de logs e spans.
+15. **`request_id` na telemetria e na fila:** Given o cabeçalho `X-Request-Id`, Then um UUID canônico é adotado, e qualquer outro valor (texto livre, CPF, nome) é substituído por um UUID gerado, sem que o valor original apareça em logs, spans, resposta nem no payload do Outbox; e o id adotado aparece nos logs da API, na span do servidor, no cabeçalho da resposta (inclusive em 500) e nos logs e spans do worker.
+16. **Identificadores da mensagem validados:** Given uma mensagem com `tenant_id`, `correlation_id` ou `request_id` que não é UUID, Then o valor é omitido de logs e spans.
 17. **Falhas com contexto:** Given uma mensagem do worker ou uma rodada do publisher que falha, Then o log de erro sai dentro da span, com `trace_id`, `span_id` e a exceção formatada, e a span fica marcada como erro.
 
 ### AUD-04 — Métricas
