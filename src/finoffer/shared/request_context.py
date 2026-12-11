@@ -13,12 +13,15 @@ UUID, so a caller cannot push personal data into logs, spans or events through t
 import uuid
 from typing import Any
 
+import structlog
 from opentelemetry import trace
 from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from structlog.contextvars import bind_contextvars, clear_contextvars, get_contextvars
+
+logger = structlog.get_logger(__name__)
 
 REQUEST_ID_HEADER = "X-Request-Id"
 _SCOPE_KEY = "finoffer.request_id"
@@ -90,8 +93,18 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> Respo
 
     Starlette builds an unhandled-exception response in ``ServerErrorMiddleware``, which sits
     outside every application middleware, so ``RequestContextMiddleware`` never sees it.
-    Starlette still re-raises the exception afterwards, so server-side logging is unchanged.
+    Starlette still re-raises the exception afterwards, so the server's own traceback log is
+    unchanged; this handler adds a structured log that carries the ``request_id``.
     """
     request_id = request.scope.get(_SCOPE_KEY)
+    # The bound context is already cleared here, so the id is added explicitly. Without this
+    # log the id returned to the client could not be used to find the failure server-side.
+    logger.error(
+        "unhandled_exception",
+        request_id=request_id,
+        method=request.method,
+        path=request.url.path,
+        exc_info=exc,
+    )
     headers = {REQUEST_ID_HEADER: request_id} if request_id else None
     return PlainTextResponse("Internal Server Error", status_code=500, headers=headers)

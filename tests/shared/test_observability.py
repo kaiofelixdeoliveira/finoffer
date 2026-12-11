@@ -205,6 +205,22 @@ async def test_an_unhandled_error_still_returns_the_request_id() -> None:
 
 
 @pytest.mark.asyncio
+async def test_an_unhandled_error_is_logged_with_the_id_the_client_received(
+    captured_logs: list[dict[str, Any]],
+) -> None:
+    transport = ASGITransport(app=_probe_app(), raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://t") as c:
+        r = await c.get("/boom?customer=Maria+da+Silva")
+
+    (log,) = [e for e in captured_logs if e["event"] == "unhandled_exception"]
+    assert log["request_id"] == r.headers[REQUEST_ID_HEADER]
+    assert log["level"] == "error"
+    assert (log["method"], log["path"]) == ("GET", "/boom")
+    assert "RuntimeError" in log["exception"] and "unexpected" in log["exception"]
+    assert "Maria" not in json.dumps(log, default=str)  # the query string is not logged
+
+
+@pytest.mark.asyncio
 async def test_the_real_app_returns_a_request_id_on_every_response(client: AsyncClient) -> None:
     ok = await client.get("/health")
     missing = await client.get("/v1/does-not-exist")
