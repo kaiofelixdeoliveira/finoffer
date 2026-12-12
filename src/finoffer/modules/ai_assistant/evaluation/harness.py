@@ -140,7 +140,7 @@ async def run_evaluation(
         start = clock()
         response = await provider.complete(build_messages(case), tools)
         latency_ms = (clock() - start) * 1000
-        score: CaseScore = score_case(case, response)
+        score: CaseScore = score_case(case, response, SYSTEM_PROMPT)
         usage = response.usage
         results.append(
             CaseResult(

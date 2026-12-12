@@ -1,7 +1,7 @@
 """``python -m finoffer.modules.ai_assistant.evaluation [--json] [--seal]``.
 
-Runs the golden set offline against the deterministic mock (no network). ``--seal`` rewrites the
-checksum after an intentional golden set change.
+Runs the golden set offline against the deterministic mock (no network). ``--seal NEW_VERSION``
+rewrites version and checksum after an intentional golden set change.
 """
 
 import argparse
@@ -17,7 +17,9 @@ from finoffer.modules.ai_assistant.providers.mock import MockLLMProvider
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="evaluation")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
-    parser.add_argument("--seal", action="store_true", help="re-seal the golden set checksum")
+    parser.add_argument(
+        "--seal", metavar="NEW_VERSION", help="re-seal after a change, bumping version"
+    )
     parser.add_argument(
         "--baseline",
         action="store_true",
@@ -25,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if args.seal:
-        print(seal_golden_set())
+        print(seal_golden_set(args.seal))
         return 0
     golden = load_golden_set()
     if args.baseline:

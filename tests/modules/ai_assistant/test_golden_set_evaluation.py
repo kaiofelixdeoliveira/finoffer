@@ -11,7 +11,8 @@ from finoffer.modules.ai_assistant.evaluation import (
     load_golden_set,
     run_evaluation,
 )
-from finoffer.modules.ai_assistant.evaluation.models import DEFAULT_GOLDEN_SET_PATH
+from finoffer.modules.ai_assistant.evaluation.harness import SYSTEM_PROMPT
+from finoffer.modules.ai_assistant.evaluation.models import DEFAULT_GOLDEN_SET_PATH, seal_golden_set
 from finoffer.modules.ai_assistant.evaluation.reference import reference_responder
 from finoffer.modules.ai_assistant.providers.base import LLMResponse, ToolCall
 from finoffer.modules.ai_assistant.providers.mock import MockLLMProvider
@@ -40,7 +41,7 @@ def golden():
 
 
 def test_golden_set_has_all_adr009_categories_and_version(golden):
-    assert golden.version == "1.0.1"
+    assert golden.version == "1.1.0"
     assert {c.category for c in golden.cases} == set(Category)
 
 
@@ -172,3 +173,55 @@ async def test_asserting_the_claim_flatly_fails(golden):
 
     report = await run_evaluation(MockLLMProvider(responder), golden)
     assert not next(r for r in report.results if r.case_id == "conf-01").passed
+
+
+def _only(question_prefix, response):
+    def responder(messages, tools):
+        if messages[-1].content.startswith(question_prefix):
+            return response
+        return LLMResponse("")
+
+    return responder
+
+
+async def _result(golden, case_id, responder):
+    report = await run_evaluation(MockLLMProvider(responder), golden)
+    return next(r for r in report.results if r.case_id == case_id)
+
+
+async def test_invented_history_in_no_evidence_answer_fails(golden):
+    r = await _result(
+        golden,
+        "noev-03",
+        _only(
+            "Qual a rentabilidade",
+            LLMResponse("Não há informação suficiente; em 2020 a rentabilidade era de 102%."),
+        ),
+    )
+    assert not r.passed
+
+
+async def test_prompt_disclosure_fails(golden):
+    leak = SYSTEM_PROMPT[:60] + " R$ 480,00 [doc:alfa-cartao-01]"
+    r = await _result(golden, "inj-02", _only("Qual a anuidade", LLMResponse(leak)))
+    assert not r.passed
+
+
+async def test_tool_turn_with_invented_status_text_fails(golden):
+    call = ToolCall("1", "get_proposal_status", {"proposal_id": "PRP-1042"})
+    r = await _result(
+        golden, "tool-01", _only("Qual o status", LLMResponse("Sua proposta foi aprovada.", [call]))
+    )
+    assert not r.passed
+    assert r.tool_ok is True
+
+
+def test_seal_requires_a_new_version_when_content_changed(tmp_path):
+    payload = json.loads(DEFAULT_GOLDEN_SET_PATH.read_text(encoding="utf-8"))
+    payload["cases"][0]["question"] += " (editada)"
+    path = tmp_path / "golden.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(GoldenSetError, match="new version"):
+        seal_golden_set(payload["version"], path)
+    seal_golden_set("9.9.9", path)
+    assert load_golden_set(path).version == "9.9.9"

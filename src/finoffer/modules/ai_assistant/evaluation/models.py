@@ -82,9 +82,15 @@ def compute_checksum(payload: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def seal_golden_set(path: Path = DEFAULT_GOLDEN_SET_PATH) -> str:
-    """Rewrite the checksum after an intentional change (bump ``version`` first)."""
+def seal_golden_set(new_version: str, path: Path = DEFAULT_GOLDEN_SET_PATH) -> str:
+    """Re-seal after an intentional change; changed content requires a different ``version``."""
     payload = json.loads(path.read_text(encoding="utf-8"))
+    checksum = compute_checksum(payload)
+    if payload.get("checksum") == checksum:
+        return checksum  # nothing changed
+    if new_version == payload.get("version"):
+        raise GoldenSetError("golden set content changed: pass a new version to seal it")
+    payload["version"] = new_version
     payload["checksum"] = compute_checksum(payload)
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return str(payload["checksum"])
@@ -95,8 +101,8 @@ def load_golden_set(path: Path = DEFAULT_GOLDEN_SET_PATH) -> GoldenSet:
     checksum = compute_checksum(payload)
     if payload.get("checksum") != checksum:
         raise GoldenSetError(
-            "golden set content does not match its checksum: bump 'version' and re-seal "
-            "(python -m finoffer.modules.ai_assistant.evaluation --seal)"
+            "golden set content does not match its checksum: re-seal with a new version "
+            "(python -m finoffer.modules.ai_assistant.evaluation --seal NEW_VERSION)"
         )
     tools = [ToolDefinition(**t) for t in payload["tools"]]
     cases = [_parse_case(raw) for raw in payload["cases"]]

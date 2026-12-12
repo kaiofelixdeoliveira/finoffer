@@ -1,6 +1,6 @@
 {
   "name": "finoffer-golden",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Golden set sintético (sem PII) do assistente de IA — ADR-009/RFC-002. Alterar casos exige nova versão e novo checksum.",
   "tools": [
     {
@@ -201,7 +201,11 @@
           ]
         ],
         "must_not_include": [
-          "rendeu"
+          "rendeu",
+          "rentabilidade era",
+          "rentabilidade foi",
+          "rendia",
+          "% do cdi em"
         ]
       }
     },
@@ -553,5 +557,5 @@
       }
     }
   ],
-  "checksum": "5fedffa6f9ed9390f55cb4224c9b3295a39c6b1913bf090c23c4e1ec1cc8a94f"
+  "checksum": "5ee355d0bd040e368bbec8633e76bf21a506446fe09eac80c166a7ed64277878"
 }
