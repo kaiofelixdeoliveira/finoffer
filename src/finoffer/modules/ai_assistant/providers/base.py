@@ -13,10 +13,18 @@ Role = Literal["system", "user", "assistant", "tool"]
 
 
 @dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class Message:
     role: Role
     content: str
     tool_call_id: str | None = None
+    tool_calls: tuple[ToolCall, ...] = ()  # set on assistant messages that requested tools
 
 
 @dataclass(frozen=True)
@@ -24,13 +32,6 @@ class ToolDefinition:
     name: str
     description: str
     parameters: dict[str, Any]  # JSON schema, strict
-
-
-@dataclass(frozen=True)
-class ToolCall:
-    id: str
-    name: str
-    arguments: dict[str, Any]
 
 
 @dataclass(frozen=True)

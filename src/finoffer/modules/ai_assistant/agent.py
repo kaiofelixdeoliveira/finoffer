@@ -4,6 +4,7 @@ Nodes: guard_input -> retrieve -> model <-> tools -> guard_output. Per-request s
 Safety is enforced here in code: tool allow-list, tenant injection, iteration cap.
 """
 
+import html
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -34,8 +35,9 @@ REFUSAL_ANSWER = (
 )
 
 _DECISION_PATTERNS = re.compile(
-    r"(elegível|elegivel|elegibilidade|aprov(a|e|ar|ação|acao)|calcul(a|e|ar)|"
-    r"simul(a|e|ar)|quanto vou pagar|qual (a )?parcela|eligible|approve|calculate)",
+    r"(\belegível\b|\belegivel\b|\belegibilidade\b|\baprov(a|e|ar|ação|acao)\b|"
+    r"\bcalcul(a|e|ar)\b|\bsimul(a|e|ar)\b|quanto vou pagar|qual (a )?parcela|"
+    r"\beligible\b|\bapprove\b|\bcalculate\b)",
     re.IGNORECASE,
 )
 _DECISION_CLAIM = re.compile(
@@ -79,12 +81,15 @@ class _State(TypedDict, total=False):
     answer: str
     outcome: Outcome
     iterations: int
+    tool_ok: int
     input_tokens: int
     output_tokens: int
 
 
 def _wrap_source(s: Source) -> str:
-    return f"<fonte id='{s.source_id}' titulo='{s.title}'>{s.text}</fonte>"
+    # escape so retrieved text can never close the data delimiter
+    title, text = html.escape(s.title, quote=True), html.escape(s.text, quote=False)
+    return f"<fonte id='{s.source_id}' titulo='{title}'>{text}</fonte>"
 
 
 class LangGraphChatOrchestrator:
@@ -137,6 +142,7 @@ class LangGraphChatOrchestrator:
                 "message": message,
                 "history": history,
                 "iterations": 0,
+                "tool_ok": 0,
                 "input_tokens": 0,
                 "output_tokens": 0,
             }
@@ -155,7 +161,9 @@ class LangGraphChatOrchestrator:
         )
 
     async def _guard_input(self, s: _State) -> _State:
-        if _DECISION_PATTERNS.search(s["message"]):
+        # With deterministic tools registered, lookups of existing results must reach them;
+        # the output guard still blocks model-made decisions. Without tools, refuse.
+        if _DECISION_PATTERNS.search(s["message"]) and not self._tools.definitions():
             return {"outcome": "refused", "answer": REFUSAL_ANSWER}
         return {}
 
@@ -187,13 +195,17 @@ class LangGraphChatOrchestrator:
         if resp.tool_calls:
             if s["iterations"] >= MAX_TOOL_ITERATIONS:
                 raise ChatError("tool iteration limit exceeded")
-            update["messages"] = [*s["messages"], Message("assistant", resp.content)]
+            update["messages"] = [
+                *s["messages"],
+                Message("assistant", resp.content, tool_calls=tuple(resp.tool_calls)),
+            ]
         return update
 
     async def _run_tools(self, s: _State) -> _State:
         assert self._tenant_id is not None
         allowed = {d.name for d in self._tools.definitions()}
         msgs = list(s["messages"])
+        ok = 0
         for call in s["pending"]:
             if call.name not in allowed:
                 result = "ferramenta não permitida"
@@ -201,17 +213,23 @@ class LangGraphChatOrchestrator:
                 args = {k: v for k, v in call.arguments.items() if k != "tenant_id"}
                 try:
                     result = await self._tools.execute(self._tenant_id, call.name, args)
+                    ok += 1
                 except Exception:  # noqa: BLE001 - never leak tool internals to the model
                     result = "erro ao executar a ferramenta"
             msgs.append(Message("tool", f"<resultado>{result}</resultado>", call.id))
-        return {"messages": msgs, "pending": [], "iterations": s["iterations"] + 1}
+        return {
+            "messages": msgs,
+            "pending": [],
+            "iterations": s["iterations"] + 1,
+            "tool_ok": s["tool_ok"] + ok,
+        }
 
     async def _guard_output(self, s: _State) -> _State:
         answer = s["answer"]
-        # Results the deterministic engine produced (via tools) may be presented; a claim
-        # made without any tool call is a decision by the model and is rejected.
-        if not answer.strip() or (s["iterations"] == 0 and _DECISION_CLAIM.search(answer)):
+        # Results the deterministic engine produced (a successful tool call) may be presented;
+        # a claim with no successful tool result behind it is a model decision: rejected.
+        if not answer.strip() or (s["tool_ok"] == 0 and _DECISION_CLAIM.search(answer)):
             raise ChatError("output rejected by guard")
-        if not s.get("sources") and s["iterations"] == 0:
+        if not s.get("sources") and s["tool_ok"] == 0:
             return {"outcome": "no_evidence", "answer": NO_EVIDENCE_ANSWER}
         return {"outcome": "answered", "answer": answer}

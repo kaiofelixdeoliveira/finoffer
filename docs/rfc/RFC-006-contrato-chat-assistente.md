@@ -39,7 +39,7 @@ Resposta `200`:
 }
 ```
 
-- `answered`: resposta fundamentada, com ao menos uma citação.
+- `answered`: resposta fundamentada em documentos (com ao menos uma citação) ou no resultado de uma tool bem-sucedida (`citations` vazio; a proveniência é a tool, registrada no log por nome).
 - `no_evidence`: nenhuma fonte suficiente; `answer` declara a limitação e `citations` é vazio.
 - `refused`: pedido de elegibilidade, aprovação ou cálculo financeiro; `answer` encaminha ao motor determinístico (por exemplo, `/v1/eligibility`).
 
