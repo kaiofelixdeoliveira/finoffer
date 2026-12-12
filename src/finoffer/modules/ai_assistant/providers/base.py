@@ -1,18 +1,53 @@
 """
-LLMProvider protocol — RFC-002 adapter interface.
+LLMProvider protocol — RFC-002 / ADR-009 adapter interface.
 
-Concrete implementations: AnthropicProvider, BedrockProvider (future).
-Swap the provider via config without changing domain code.
+The only integration point between the assistant and any concrete provider.
+No concrete provider (Anthropic, Bedrock, ...) exists until the evaluation ADR is
+accepted; only ``MockLLMProvider`` implements this protocol today.
 """
 
-from typing import Any, Protocol, runtime_checkable
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol, runtime_checkable
 
-# TODO: define Message, ToolDefinition, LLMResponse types
-# TODO: implement AnthropicProvider once RFC-002 is approved
+Role = Literal["system", "user", "assistant", "tool"]
+
+
+@dataclass(frozen=True)
+class Message:
+    role: Role
+    content: str
+    tool_call_id: str | None = None
+
+
+@dataclass(frozen=True)
+class ToolDefinition:
+    name: str
+    description: str
+    parameters: dict[str, Any]  # JSON schema, strict
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Usage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+@dataclass(frozen=True)
+class LLMResponse:
+    content: str
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    usage: Usage = field(default_factory=Usage)
 
 
 @runtime_checkable
 class LLMProvider(Protocol):
     async def complete(
-        self, messages: list[Any], tools: list[Any] | None = None
-    ) -> dict[str, Any]: ...
+        self, messages: list[Message], tools: list[ToolDefinition] | None = None
+    ) -> LLMResponse: ...
