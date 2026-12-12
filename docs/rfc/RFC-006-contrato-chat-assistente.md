@@ -1,6 +1,7 @@
 # RFC-006 — Contrato público do chat do Assistente de IA
 
-**Status:** Proposta  
+**Status:** Aceita  
+**Aprovação:** 2026-12-12, pelo dono do projeto (pedido explícito para aceitar)  
 **Data:** 2026-12-12
 
 ---

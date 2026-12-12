@@ -1,6 +1,7 @@
 # ADR-015 — Orquestração do agente do Assistente de IA
 
-**Status:** Proposto  
+**Status:** Aceito  
+**Aprovação:** 2026-12-12, pelo dono do projeto (pedido explícito para aceitar)  
 **Data:** 2026-12-12
 
 ---
