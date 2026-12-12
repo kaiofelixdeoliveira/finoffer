@@ -10,20 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
 Role = Literal["system", "user", "assistant", "tool"]
-
-
-@dataclass(frozen=True)
-class Message:
-    role: Role
-    content: str
-    tool_call_id: str | None = None
-
-
-@dataclass(frozen=True)
-class ToolDefinition:
-    name: str
-    description: str
-    parameters: dict[str, Any]  # JSON schema, strict
+FinishReason = Literal["stop", "tool_use", "length", "error"]
 
 
 @dataclass(frozen=True)
@@ -31,6 +18,21 @@ class ToolCall:
     id: str
     name: str
     arguments: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Message:
+    role: Role
+    content: str
+    tool_call_id: str | None = None  # set on role="tool" results
+    tool_calls: tuple[ToolCall, ...] = ()  # set on role="assistant" turns that called tools
+
+
+@dataclass(frozen=True)
+class ToolDefinition:
+    name: str
+    description: str
+    parameters: dict[str, Any]  # JSON schema, strict
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,9 @@ class LLMResponse:
     content: str
     tool_calls: list[ToolCall] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
+    finish_reason: FinishReason = "stop"
+    model: str = ""
+    request_id: str = ""
 
 
 @runtime_checkable

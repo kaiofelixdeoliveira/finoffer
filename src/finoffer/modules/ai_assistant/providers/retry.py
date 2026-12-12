@@ -12,7 +12,8 @@ from finoffer.modules.ai_assistant.providers.base import (
 )
 from finoffer.modules.ai_assistant.providers.errors import TRANSIENT_ERRORS
 
-MAX_RETRIES = 2
+DEFAULT_MAX_RETRIES = 2  # ADR-009 default; callers may lower it for tight deadlines
+MAX_RETRIES = DEFAULT_MAX_RETRIES
 
 
 async def _sleep(seconds: float) -> None:
@@ -24,6 +25,7 @@ async def complete_with_retry(
     messages: list[Message],
     tools: list[ToolDefinition] | None = None,
     *,
+    max_retries: int = DEFAULT_MAX_RETRIES,
     base_delay: float = 0.5,
     sleep: Callable[[float], Awaitable[None]] = _sleep,
     jitter: Callable[[], float] = random.random,
@@ -34,7 +36,7 @@ async def complete_with_retry(
         try:
             return await provider.complete(messages, tools)
         except TRANSIENT_ERRORS:
-            if attempt >= MAX_RETRIES:
+            if attempt >= max_retries:
                 raise
             await sleep(base_delay * (2**attempt) * (1 + jitter()))
             attempt += 1
