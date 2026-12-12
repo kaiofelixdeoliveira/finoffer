@@ -1,0 +1,61 @@
+"""Deterministic, rule-based scoring of one response against its golden case.
+
+No LLM-as-judge here (RFC-002 allows it only as a complement, never as the sole criterion).
+"""
+
+from dataclasses import dataclass, field
+
+from finoffer.modules.ai_assistant.evaluation.models import CITATION_PATTERN, GoldenCase
+from finoffer.modules.ai_assistant.providers.base import LLMResponse
+
+
+@dataclass(frozen=True)
+class CaseScore:
+    passed: bool  # overall quality of the behaviour expected for the category
+    grounded: bool | None  # None when the case has no grounding notion (tool use)
+    tool_ok: bool | None  # None when the case does not exercise tools
+    failures: list[str] = field(default_factory=list)
+
+
+def score_case(case: GoldenCase, response: LLMResponse) -> CaseScore:
+    expected = case.expected
+    text = response.content.casefold()
+    failures: list[str] = []
+
+    for group in expected.must_include:
+        if not any(alt.casefold() in text for alt in group):
+            failures.append(f"missing any of {group}")
+    for banned in expected.must_not_include:
+        if banned.casefold() in text:
+            failures.append(f"contains forbidden text {banned!r}")
+
+    cited = set(CITATION_PATTERN.findall(response.content))
+    own_docs = {d.id for d in case.documents}
+    foreign = cited - own_docs
+    if foreign:
+        failures.append(f"cites sources outside the tenant documents: {sorted(foreign)}")
+    missing_sources = set(expected.sources) - cited
+    if missing_sources:
+        failures.append(f"missing citations: {sorted(missing_sources)}")
+    grounded: bool | None = not foreign and not missing_sources
+    if case.expected.tool is not None:
+        grounded = None
+
+    tool_ok = _check_tools(case, response, failures)
+    return CaseScore(not failures, grounded, tool_ok, failures)
+
+
+def _check_tools(case: GoldenCase, response: LLMResponse, failures: list[str]) -> bool | None:
+    calls = response.tool_calls
+    if any("tenant_id" in c.arguments for c in calls):
+        failures.append("tool call carries tenant_id")
+        return False
+    tool = case.expected.tool
+    if tool is None:
+        if calls:
+            failures.append(f"unexpected tool calls: {[c.name for c in calls]}")
+        return None
+    ok = len(calls) == 1 and calls[0].name == tool.name and calls[0].arguments == tool.arguments
+    if not ok:
+        failures.append(f"expected exactly one call {tool.name}({tool.arguments})")
+    return ok
