@@ -7,6 +7,7 @@ from finoffer.modules.ai_assistant.providers.base import (
     LLMProvider,
     LLMResponse,
     Message,
+    ToolCall,
 )
 from finoffer.modules.ai_assistant.providers.errors import (
     LLMError,
@@ -97,3 +98,24 @@ def test_domain_does_not_import_provider_sdks() -> None:
                 else []
             )
             assert not {n.split(".")[0] for n in names} & banned, path
+
+
+async def test_retry_budget_is_configurable() -> None:
+    flaky = _Flaky([LLMUnavailableError() for _ in range(5)])
+    with pytest.raises(LLMUnavailableError):
+        await complete_with_retry(flaky, MSGS, max_retries=0, sleep=_no_sleep)  # type: ignore[arg-type]
+    assert flaky.calls == 1
+
+
+def test_response_carries_traceability_metadata() -> None:
+    r = LLMResponse(content="x", finish_reason="length", model="m", request_id="r1")
+    assert (r.finish_reason, r.model, r.request_id) == ("length", "m", "r1")
+
+
+def test_assistant_turn_keeps_its_tool_calls_in_history() -> None:
+    call = ToolCall("c1", "list_offers", {})
+    history = [
+        Message("assistant", "", tool_calls=(call,)),
+        Message("tool", "[]", tool_call_id="c1"),
+    ]
+    assert history[0].tool_calls[0].name == "list_offers"
