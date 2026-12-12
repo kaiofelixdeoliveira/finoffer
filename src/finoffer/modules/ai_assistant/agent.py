@@ -35,13 +35,16 @@ REFUSAL_ANSWER = (
 )
 
 _DECISION_PATTERNS = re.compile(
-    r"(\belegível\b|\belegivel\b|\belegibilidade\b|\baprov(a|e|ar|ação|acao)\b|"
-    r"\bcalcul(a|e|ar)\b|\bsimul(a|e|ar)\b|quanto vou pagar|qual (a )?parcela|"
-    r"\beligible\b|\bapprove\b|\bcalculate\b)",
+    r"(\b(sou|estou|serei|fui)\s+(eleg[ií]vel|aprovad[oa])\b|\bposso\s+(ser|ter)\b|"
+    r"\b(minha|meu)\s+(elegibilidade|limite|aprova[cç][aã]o)\b|"
+    r"\b(aprov(a|e|ar)|calcul(a|e|ar)|simul(a|e|ar))\b|quanto vou pagar|qual (a )?parcela|"
+    r"\bqual\s+limite\b|\bam i (eligible|approved)\b|\b(approve|calculate)\b)",
     re.IGNORECASE,
 )
 _DECISION_CLAIM = re.compile(
-    r"(você (está|foi) (aprovad|elegível)|sua proposta (foi|está) aprovad|you are (approved|eligible))",
+    r"(voc[eê] (est[aá]|foi) (aprovad|eleg[ií]vel)|sua proposta (foi|est[aá]) aprovad|"
+    r"seu limite (recomendado|aprovado|ser[aá]|[eé])|voc[eê] (pode|tem direito)|"
+    r"you are (approved|eligible))",
     re.IGNORECASE,
 )
 
@@ -216,7 +219,11 @@ class LangGraphChatOrchestrator:
                     ok += 1
                 except Exception:  # noqa: BLE001 - never leak tool internals to the model
                     result = "erro ao executar a ferramenta"
-            msgs.append(Message("tool", f"<resultado>{result}</resultado>", call.id))
+            msgs.append(
+                Message(
+                    "tool", f"<resultado>{html.escape(result, quote=False)}</resultado>", call.id
+                )
+            )
         return {
             "messages": msgs,
             "pending": [],
