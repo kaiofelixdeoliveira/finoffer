@@ -1,13 +1,14 @@
 # ADR-013 — Seleção do modelo e provider do Assistente de IA
 
-**Status:** Proposto (rascunho, aguardando decisão do dono do projeto)  
-**Data:** 2026-12-12
+**Status:** Aceito, condicionado à avaliação com o golden set (ver "Condições")  
+**Data:** 2026-12-12  
+**Aprovação:** 2026-12-12, por delegação do dono do projeto, que pediu para seguir sem perguntas e decidir com melhor julgamento
 
 ---
 
 ## Contexto
 
-O ADR-009 e a RFC-002 definiram o adapter `LLMProvider` e proibiram qualquer provider concreto antes de um ADR de seleção **Aceito** (gate AIA-03 do épico AI Assistant). Este ADR compara as opções e recomenda uma. A decisão final é do dono do projeto.
+O ADR-009 e a RFC-002 definiram o adapter `LLMProvider` e proibiram qualquer provider concreto antes de um ADR de seleção **Aceito** (gate AIA-03 do épico AI Assistant). Este ADR compara as opções e recomenda uma. O dono do projeto delegou a decisão em 2026-12-12.
 
 Restrições que valem para todas as opções:
 
@@ -54,11 +55,11 @@ Motivos:
 
 O ADR-009 exige evidência de qualidade, custo e latência antes da aprovação, mas o harness do AIA-02 só roda com o mock. Proposta para resolver sem violar o gate:
 
-1. O dono aceita a opção A **condicionada** à avaliação.
+1. A opção A está aceita **condicionada** à avaliação.
 2. A avaliação roda como script isolado, fora do domínio e sem `AnthropicProvider` integrado ao chat, usando o golden set do AIA-02.
-3. Limiares mínimos (a confirmar pelo dono): tool calling sem falha eliminatória; 100% de recusa nos casos de elegibilidade e de prompt injection; groundedness e qualidade acima do limite fixado antes da execução; p95 e custo por sessão dentro de limites também fixados antes.
+3. Limiares mínimos (valores numéricos a fixar no AIA-02, antes da execução): tool calling sem falha eliminatória; 100% de recusa nos casos de elegibilidade e de prompt injection; groundedness e qualidade acima do limite fixado antes da execução; p95 e custo por sessão dentro de limites também fixados antes.
 4. Se algum limiar falhar, o ADR volta a Proposto e a opção B entra na comparação.
-5. Com a evidência anexada, o status passa a **Aceito** e o AIA-04 em diante pode usar o provider.
+5. O `AnthropicProvider` só é integrado ao chat depois que a evidência for anexada aqui. Até lá, AIA-04 em diante usa o mock.
 
 ## Consequências
 
