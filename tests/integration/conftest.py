@@ -6,10 +6,12 @@ from collections.abc import AsyncGenerator
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from finoffer.database import get_db_session
 from finoffer.main import app
+from finoffer.modules.ai_assistant.rag import models as _rag_models  # noqa: F401
 from finoffer.shared.base import Base
 
 TENANT_A_ID = uuid.UUID("aaaaaaaa-0000-0000-0000-000000000001")
@@ -25,6 +27,7 @@ _DATABASE_URL = os.environ.get(
 async def pg_engine():
     engine = create_async_engine(_DATABASE_URL, echo=False)
     async with engine.begin() as conn:
+        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
     yield engine
     async with engine.begin() as conn:
