@@ -1,7 +1,8 @@
 # ADR-013 — Vector store e embeddings para o RAG por tenant
 
-**Status:** Proposto
+**Status:** Aceito
 **Data:** 2026-12-12
+**Aprovação:** 2026-12-12 (dono do projeto delegou a decisão)
 **Story:** AIA-04 (R7 — AI Assistant)
 
 ---
