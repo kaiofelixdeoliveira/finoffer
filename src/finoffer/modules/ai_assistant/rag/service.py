@@ -111,8 +111,9 @@ async def retrieve(
     )
     dialect = db.get_bind().dialect.name
     if dialect == "postgresql":
+        # exact scan within the tenant (ADR-013: no ANN index)
         distance = KnowledgeChunk.embedding.op("<=>", return_type=Float)(qvec)
-        rows = (await db.execute(stmt.order_by(distance).limit(top_k * 3)  # exact scan within the tenant)).scalars().all()
+        rows = (await db.execute(stmt.order_by(distance).limit(top_k * 3))).scalars().all()
     else:
         rows = list((await db.execute(stmt)).scalars().all())
     scored = [
