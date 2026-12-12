@@ -28,6 +28,7 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-grpc>=1.28",
     # Logging
     "structlog>=24.4",
+    "pgvector>=0.5.1",
 ]
 
 [project.optional-dependencies]
