@@ -1,2 +1,212 @@
-# ai_assistant/agent.py — LangGraph agent
-# TODO: implement after RFC-002 is approved
+"""LangGraph chat orchestration (ADR-014, RFC-006).
+
+Nodes: guard_input -> retrieve -> model <-> tools -> guard_output. Per-request state only.
+Safety is enforced here in code: tool allow-list, tenant injection, iteration cap.
+"""
+
+import re
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal, Protocol, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from finoffer.modules.ai_assistant.ports import Retriever, Source, ToolRegistry
+from finoffer.modules.ai_assistant.providers.base import (
+    LLMProvider,
+    Message,
+    ToolCall,
+    Usage,
+)
+from finoffer.modules.ai_assistant.providers.retry import complete_with_retry
+
+PROMPT_VERSION = "system_v1"
+MAX_TOOL_ITERATIONS = 3
+_PROMPT = (Path(__file__).parent / "prompts" / f"{PROMPT_VERSION}.txt").read_text(encoding="utf-8")
+
+Outcome = Literal["answered", "no_evidence", "refused"]
+
+NO_EVIDENCE_ANSWER = "Não há informação suficiente na documentação para responder a essa pergunta."
+REFUSAL_ANSWER = (
+    "Não posso decidir elegibilidade, aprovar propostas nem calcular valores. "
+    "Consulte o motor de elegibilidade (/v1/eligibility) para esse resultado."
+)
+
+_DECISION_PATTERNS = re.compile(
+    r"(elegível|elegivel|elegibilidade|aprov(a|e|ar|ação|acao)|calcul(a|e|ar)|"
+    r"simul(a|e|ar)|quanto vou pagar|qual (a )?parcela|eligible|approve|calculate)",
+    re.IGNORECASE,
+)
+_DECISION_CLAIM = re.compile(
+    r"(você (está|foi) (aprovad|elegível)|sua proposta (foi|está) aprovad|you are (approved|eligible))",
+    re.IGNORECASE,
+)
+
+
+class ChatError(Exception):
+    """Output rejected by guard_output or tool-iteration cap exceeded (HTTP 502)."""
+
+
+@dataclass(frozen=True)
+class Citation:
+    source_id: uuid.UUID
+    title: str
+    snippet: str
+
+
+@dataclass
+class ChatResult:
+    answer: str
+    outcome: Outcome
+    citations: list[Citation] = field(default_factory=list)
+    usage: Usage = field(default_factory=Usage)
+    iterations: int = 0
+
+
+class ChatOrchestrator(Protocol):
+    async def run(
+        self, tenant_id: uuid.UUID, message: str, history: list[Message]
+    ) -> ChatResult: ...
+
+
+class _State(TypedDict, total=False):
+    message: str
+    history: list[Message]
+    sources: list[Source]
+    messages: list[Message]
+    pending: list[ToolCall]
+    answer: str
+    outcome: Outcome
+    iterations: int
+    input_tokens: int
+    output_tokens: int
+
+
+def _wrap_source(s: Source) -> str:
+    return f"<fonte id='{s.source_id}' titulo='{s.title}'>{s.text}</fonte>"
+
+
+class LangGraphChatOrchestrator:
+    def __init__(self, provider: LLMProvider, retriever: Retriever, tools: ToolRegistry) -> None:
+        self._provider = provider
+        self._retriever = retriever
+        self._tools = tools
+        self._tenant_id: uuid.UUID | None = None
+        self._graph = self._build()
+
+    def _build(self) -> Any:
+        g: Any = StateGraph(_State)
+        g.add_node("guard_input", self._guard_input)
+        g.add_node("retrieve", self._retrieve)
+        g.add_node("model", self._model)
+        g.add_node("tools", self._run_tools)
+        g.add_node("guard_output", self._guard_output)
+        g.add_edge(START, "guard_input")
+        g.add_conditional_edges(
+            "guard_input",
+            lambda s: "end" if "outcome" in s else "retrieve",
+            {"end": END, "retrieve": "retrieve"},
+        )
+        g.add_conditional_edges(
+            "retrieve",
+            lambda s: "end" if "outcome" in s else "model",
+            {"end": END, "model": "model"},
+        )
+        g.add_conditional_edges(
+            "model",
+            lambda s: "tools" if s.get("pending") else "guard_output",
+            {"tools": "tools", "guard_output": "guard_output"},
+        )
+        g.add_edge("tools", "model")
+        g.add_edge("guard_output", END)
+        return g.compile()
+
+    async def run(self, tenant_id: uuid.UUID, message: str, history: list[Message]) -> ChatResult:
+        # tenant is request-scoped: build a per-call copy so state never leaks across requests
+        scoped = LangGraphChatOrchestrator.__new__(LangGraphChatOrchestrator)
+        scoped._provider, scoped._retriever, scoped._tools = (
+            self._provider,
+            self._retriever,
+            self._tools,
+        )
+        scoped._tenant_id = tenant_id
+        scoped._graph = scoped._build()
+        out: _State = await scoped._graph.ainvoke(
+            {
+                "message": message,
+                "history": history,
+                "iterations": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+            }
+        )
+        citations = (
+            [Citation(s.source_id, s.title, s.text[:200]) for s in out.get("sources", [])]
+            if out["outcome"] == "answered"
+            else []
+        )
+        return ChatResult(
+            answer=out["answer"],
+            outcome=out["outcome"],
+            citations=citations,
+            usage=Usage(out["input_tokens"], out["output_tokens"]),
+            iterations=out["iterations"],
+        )
+
+    async def _guard_input(self, s: _State) -> _State:
+        if _DECISION_PATTERNS.search(s["message"]):
+            return {"outcome": "refused", "answer": REFUSAL_ANSWER}
+        return {}
+
+    async def _retrieve(self, s: _State) -> _State:
+        assert self._tenant_id is not None
+        found = await self._retriever.retrieve(self._tenant_id, s["message"])
+        # defensive: only sources the retriever returned for this tenant call are used
+        if not found:
+            return {"outcome": "no_evidence", "answer": NO_EVIDENCE_ANSWER, "sources": []}
+        context = "\n".join(_wrap_source(x) for x in found)
+        msgs = [
+            Message("system", _PROMPT),
+            *s["history"],
+            Message("user", f"{context}\n\nPergunta: {s['message']}"),
+        ]
+        return {"sources": found, "messages": msgs}
+
+    async def _model(self, s: _State) -> _State:
+        resp = await complete_with_retry(
+            self._provider, s["messages"], self._tools.definitions() or None
+        )
+        update: _State = {
+            "input_tokens": s["input_tokens"] + resp.usage.input_tokens,
+            "output_tokens": s["output_tokens"] + resp.usage.output_tokens,
+            "pending": list(resp.tool_calls),
+            "answer": resp.content,
+        }
+        if resp.tool_calls:
+            if s["iterations"] >= MAX_TOOL_ITERATIONS:
+                raise ChatError("tool iteration limit exceeded")
+            update["messages"] = [*s["messages"], Message("assistant", resp.content)]
+        return update
+
+    async def _run_tools(self, s: _State) -> _State:
+        assert self._tenant_id is not None
+        allowed = {d.name for d in self._tools.definitions()}
+        msgs = list(s["messages"])
+        for call in s["pending"]:
+            if call.name not in allowed:
+                result = "ferramenta não permitida"
+            else:
+                args = {k: v for k, v in call.arguments.items() if k != "tenant_id"}
+                try:
+                    result = await self._tools.execute(self._tenant_id, call.name, args)
+                except Exception:  # noqa: BLE001 - never leak tool internals to the model
+                    result = "erro ao executar a ferramenta"
+            msgs.append(Message("tool", f"<resultado>{result}</resultado>", call.id))
+        return {"messages": msgs, "pending": [], "iterations": s["iterations"] + 1}
+
+    async def _guard_output(self, s: _State) -> _State:
+        answer = s["answer"]
+        if not answer.strip() or _DECISION_CLAIM.search(answer):
+            raise ChatError("output rejected by guard")
+        return {"outcome": "answered", "answer": answer}
