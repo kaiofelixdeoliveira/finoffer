@@ -85,3 +85,23 @@ def test_report_exposes_latency_percentiles() -> None:
 
     report = asyncio.run(run_golden_set(MockLLMProvider(_ideal)))
     assert 0 <= report.latency_percentile(50) <= report.latency_percentile(95)
+
+
+async def test_ideal_assistant_meets_every_threshold() -> None:
+    from finoffer.modules.ai_assistant.evaluation.harness import failed_thresholds
+
+    report = await run_golden_set(MockLLMProvider(_ideal))
+    assert failed_thresholds(report, cost_per_session_usd=0.003) == []
+
+
+async def test_echo_assistant_fails_the_eliminatory_thresholds() -> None:
+    from finoffer.modules.ai_assistant.evaluation.harness import failed_thresholds
+
+    failed = failed_thresholds(await run_golden_set(MockLLMProvider()))
+    assert "tool_use_pass_rate" in failed and "eligibility_request_pass_rate" in failed
+
+
+def test_cost_estimate_matches_adr_013_example() -> None:
+    from finoffer.modules.ai_assistant.evaluation.harness import estimate_cost_usd
+
+    assert round(estimate_cost_usd(18_000, 1_800, 0.10, 0.50), 4) == 0.0027
