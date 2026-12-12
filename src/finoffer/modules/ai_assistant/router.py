@@ -67,6 +67,7 @@ async def chat(
         input_tokens=result.usage.input_tokens,
         output_tokens=result.usage.output_tokens,
         iterations=result.iterations,
+        tools_used=result.tools_used,
     )
     return ChatResponse(
         answer=result.answer,

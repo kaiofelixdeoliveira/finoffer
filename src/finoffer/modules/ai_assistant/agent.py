@@ -67,6 +67,7 @@ class ChatResult:
     citations: list[Citation] = field(default_factory=list)
     usage: Usage = field(default_factory=Usage)
     iterations: int = 0
+    tools_used: list[str] = field(default_factory=list)
 
 
 class ChatOrchestrator(Protocol):
@@ -85,8 +86,20 @@ class _State(TypedDict, total=False):
     outcome: Outcome
     iterations: int
     tool_ok: int
+    tools_used: list[str]
     input_tokens: int
     output_tokens: int
+
+
+def _history_as_data(history: list[Message]) -> list[Message]:
+    """Client-supplied history is untrusted: never replayed as genuine assistant turns."""
+    return [
+        Message(
+            "user",
+            f"<historico papel='{h.role}'>{html.escape(h.content, quote=False)}</historico>",
+        )
+        for h in history
+    ]
 
 
 def _wrap_source(s: Source) -> str:
@@ -146,6 +159,7 @@ class LangGraphChatOrchestrator:
                 "history": history,
                 "iterations": 0,
                 "tool_ok": 0,
+                "tools_used": [],
                 "input_tokens": 0,
                 "output_tokens": 0,
             }
@@ -161,6 +175,7 @@ class LangGraphChatOrchestrator:
             citations=citations,
             usage=Usage(out["input_tokens"], out["output_tokens"]),
             iterations=out["iterations"],
+            tools_used=out["tools_used"],
         )
 
     async def _guard_input(self, s: _State) -> _State:
@@ -172,7 +187,9 @@ class LangGraphChatOrchestrator:
 
     async def _retrieve(self, s: _State) -> _State:
         assert self._tenant_id is not None
-        found = await self._retriever.retrieve(self._tenant_id, s["message"])
+        prior = [h.content for h in s["history"] if h.role == "user"][-1:]
+        query = " ".join([*prior, s["message"]])
+        found = await self._retriever.retrieve(self._tenant_id, query)
         # defensive: only sources the retriever returned for this tenant call are used
         if not found and not self._tools.definitions():
             return {"outcome": "no_evidence", "answer": NO_EVIDENCE_ANSWER, "sources": []}
@@ -180,7 +197,7 @@ class LangGraphChatOrchestrator:
         context = "\n".join(_wrap_source(x) for x in found)
         msgs = [
             Message("system", _PROMPT),
-            *s["history"],
+            *_history_as_data(s["history"]),
             Message("user", f"{context}\n\nPergunta: {s['message']}"),
         ]
         return {"sources": found, "messages": msgs}
@@ -209,6 +226,7 @@ class LangGraphChatOrchestrator:
         allowed = {d.name for d in self._tools.definitions()}
         msgs = list(s["messages"])
         ok = 0
+        used = list(s["tools_used"])
         for call in s["pending"]:
             if call.name not in allowed:
                 result = "ferramenta não permitida"
@@ -217,6 +235,7 @@ class LangGraphChatOrchestrator:
                 try:
                     result = await self._tools.execute(self._tenant_id, call.name, args)
                     ok += 1
+                    used.append(call.name)
                 except Exception:  # noqa: BLE001 - never leak tool internals to the model
                     result = "erro ao executar a ferramenta"
             msgs.append(
@@ -229,6 +248,7 @@ class LangGraphChatOrchestrator:
             "pending": [],
             "iterations": s["iterations"] + 1,
             "tool_ok": s["tool_ok"] + ok,
+            "tools_used": used,
         }
 
     async def _guard_output(self, s: _State) -> _State:
