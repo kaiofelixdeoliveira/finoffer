@@ -1,8 +1,8 @@
 # RFC-006 — Contrato do chat do AI Assistant
 
-**Status:** Em revisão  
+**Status:** Aceito  
 **Data:** 2026-12-12  
-**Aprovação:** pendente (dono do projeto)  
+**Aprovação:** 2026-12-12 (dono do projeto)  
 **Autor:** FinOffer Engineering
 
 ---

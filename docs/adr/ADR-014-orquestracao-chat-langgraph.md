@@ -1,8 +1,8 @@
 # ADR-014 — Orquestração do chat do AI Assistant com LangGraph
 
-**Status:** Proposto  
+**Status:** Aceito  
 **Data:** 2026-12-12  
-**Aprovação:** pendente (dono do projeto)
+**Aprovação:** 2026-12-12 (dono do projeto)
 
 ---
 
