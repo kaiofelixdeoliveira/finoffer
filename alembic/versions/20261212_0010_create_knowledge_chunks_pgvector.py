@@ -34,14 +34,10 @@ def upgrade() -> None:
     )
     op.create_index(op.f('ix_knowledge_chunks_tenant_id'), 'knowledge_chunks', ['tenant_id'], unique=False)
     op.create_index('ix_knowledge_chunks_tenant_document', 'knowledge_chunks', ['tenant_id', 'document_id'], unique=False)
-    op.execute(
-        "CREATE INDEX ix_knowledge_chunks_embedding_hnsw ON knowledge_chunks "
-        "USING hnsw (embedding vector_cosine_ops)"
-    )
+    # No ANN index on purpose (ADR-013): exact search filtered by tenant_id.
 
 
 def downgrade() -> None:
-    op.drop_index('ix_knowledge_chunks_embedding_hnsw', table_name='knowledge_chunks')
     op.drop_index('ix_knowledge_chunks_tenant_document', table_name='knowledge_chunks')
     op.drop_index(op.f('ix_knowledge_chunks_tenant_id'), table_name='knowledge_chunks')
     op.drop_table('knowledge_chunks')
