@@ -185,3 +185,21 @@ async def test_http_default_no_evidence() -> None:
         {"message": "oi"},
     )
     assert r.json()["outcome"] == "no_evidence"
+
+
+async def test_tool_only_query_proceeds_without_documents() -> None:
+    calls = iter(
+        [
+            LLMResponse("", [ToolCall("1", "get_offer", {})]),
+            LLMResponse("Resultado do motor: elegível."),
+        ]
+    )
+    mock = MockLLMProvider(lambda m, t: next(calls))
+    res = await orch(mock, Tools()).run(A, "status da minha proposta", [])
+    assert res.outcome == "answered" and "elegível" in res.answer
+
+
+async def test_history_total_size_bounded() -> None:
+    o = orch(MockLLMProvider())
+    big = [{"role": "user", "content": "x" * 1900}] * 5
+    assert (await _post(o, {"message": "oi", "history": big})).status_code == 422

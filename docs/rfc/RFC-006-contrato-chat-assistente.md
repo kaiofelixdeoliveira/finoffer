@@ -25,7 +25,7 @@ O router do assistente (`/v1/assistant`) só tem um stub `POST /chat`. O AGENTS.
 
 Body:
 - `message` (string, obrigatório, 1 a 2000 caracteres)
-- `history` (lista opcional, até 10 itens `{role: "user"|"assistant", content}`), enviada pelo cliente a cada chamada
+- `history` (lista opcional, até 10 itens `{role: "user"|"assistant", content}`, cada `content` com 1 a 2000 caracteres e soma total de até 8000 caracteres), enviada pelo cliente a cada chamada
 
 `tenant_id`, `customer_id` e qualquer campo de identidade no body são ignorados. O tenant vem só de `get_tenant_id()` (ADR-010).
 
@@ -47,7 +47,7 @@ Resposta `200`:
 
 | Código | Quando |
 |---|---|
-| `422` | `message` vazio ou acima do limite, `history` inválido |
+| `422` | `message` vazio ou acima do limite, `history` inválido ou acima dos limites |
 | `429` | `LLMRateLimitError` após as 2 retentativas |
 | `503` | `LLMUnavailableError` após as 2 retentativas, ou provider não configurado |
 | `502` | Saída rejeitada pela guarda de saída ou limite de iterações de tools |

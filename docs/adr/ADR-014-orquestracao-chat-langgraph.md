@@ -17,10 +17,10 @@ Restrições herdadas: o assistente explica, mas não decide (INV-03); toda cham
 1. **LangGraph permanece** como orquestrador, usado só dentro do módulo `ai_assistant`. O router depende de uma porta `ChatOrchestrator.run(request, ctx) -> ChatResult`, não do LangGraph, para que testes e uma eventual troca de framework não toquem a API.
 2. **Grafo mínimo e determinístico no desenho**, com estes nós:
    - `guard_input`: valida tamanho e formato da pergunta; marca pedidos de decisão financeira para recusa.
-   - `retrieve`: chama a porta `Retriever` (AIA-04) com o `tenant_id` do contexto. Sem evidência, o fluxo segue para a resposta de limitação, sem chamar o modelo.
+   - `retrieve`: chama a porta `Retriever` (AIA-04) com o `tenant_id` do contexto. Sem evidência e sem tools registradas, o fluxo segue para a resposta de limitação, sem chamar o modelo; havendo tools, o modelo ainda pode responder com resultados de tools.
    - `model`: chama `LLMProvider.complete` com a política de retry do AIA-01.
    - `tools`: executa só tools da allow-list registrada, via porta `ToolRegistry` (AIA-05). Máximo de **3 iterações** modelo↔tools por requisição; ao exceder, devolve erro explícito.
-   - `guard_output`: exige citações quando houve recuperação e rejeita saída que afirme decisão de elegibilidade, aprovação ou cálculo.
+   - `guard_output`: exige citações quando houve recuperação e rejeita saída que afirme decisão de elegibilidade, aprovação ou cálculo feita pelo modelo; resultados do motor determinístico obtidos por tools podem ser apresentados.
 3. **Segurança no código, não no prompt.** A allow-list de tools, o `tenant_id` e o limite de iterações são aplicados pelo nó `tools`. O `tenant_id` é injetado a partir de `get_tenant_id()` e nunca aceito como argumento do modelo. Trechos recuperados e resultados de tools entram no prompt como **dados delimitados**, nunca como instruções do sistema.
 4. **Sem estado persistido no servidor.** O estado do grafo vive só durante a requisição. Sem checkpointer, sem memória de longo prazo no MVP: o histórico, se houver, vem do cliente (ver RFC-006) e não é gravado.
 5. **Prompts versionados no repositório**, em `src/finoffer/modules/ai_assistant/prompts/` (arquivos de texto com versão no nome), e a versão usada vai no log e na span.

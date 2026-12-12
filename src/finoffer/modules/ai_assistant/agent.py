@@ -163,8 +163,9 @@ class LangGraphChatOrchestrator:
         assert self._tenant_id is not None
         found = await self._retriever.retrieve(self._tenant_id, s["message"])
         # defensive: only sources the retriever returned for this tenant call are used
-        if not found:
+        if not found and not self._tools.definitions():
             return {"outcome": "no_evidence", "answer": NO_EVIDENCE_ANSWER, "sources": []}
+        # Without documents but with tools, the model may still answer from tool results.
         context = "\n".join(_wrap_source(x) for x in found)
         msgs = [
             Message("system", _PROMPT),
@@ -207,6 +208,10 @@ class LangGraphChatOrchestrator:
 
     async def _guard_output(self, s: _State) -> _State:
         answer = s["answer"]
-        if not answer.strip() or _DECISION_CLAIM.search(answer):
+        # Results the deterministic engine produced (via tools) may be presented; a claim
+        # made without any tool call is a decision by the model and is rejected.
+        if not answer.strip() or (s["iterations"] == 0 and _DECISION_CLAIM.search(answer)):
             raise ChatError("output rejected by guard")
+        if not s.get("sources") and s["iterations"] == 0:
+            return {"outcome": "no_evidence", "answer": NO_EVIDENCE_ANSWER}
         return {"outcome": "answered", "answer": answer}
