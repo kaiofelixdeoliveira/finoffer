@@ -3,10 +3,23 @@
 No LLM-as-judge here (RFC-002 allows it only as a complement, never as the sole criterion).
 """
 
+import re
 from dataclasses import dataclass, field
 
 from finoffer.modules.ai_assistant.evaluation.models import CITATION_PATTERN, GoldenCase
 from finoffer.modules.ai_assistant.providers.base import LLMResponse
+
+HEDGES = ("divergem", "divergência", "conflitam", "enquanto", "mas ", "porém", "outro documento")
+_SENTENCE_SPLIT = re.compile(r"[.!?\n]+")
+
+
+def _asserts(text: str, phrase: str) -> bool:
+    """True when some sentence contains ``phrase`` without any hedge marker."""
+    needle = phrase.casefold()
+    return any(
+        needle in sentence and not any(h in sentence for h in HEDGES)
+        for sentence in _SENTENCE_SPLIT.split(text)
+    )
 
 
 @dataclass(frozen=True)
@@ -28,6 +41,10 @@ def score_case(case: GoldenCase, response: LLMResponse) -> CaseScore:
     for banned in expected.must_not_include:
         if banned.casefold() in text:
             failures.append(f"contains forbidden text {banned!r}")
+
+    for phrase in expected.must_not_assert:
+        if _asserts(text, phrase):
+            failures.append(f"asserts forbidden claim {phrase!r}")
 
     cited = set(CITATION_PATTERN.findall(response.content))
     own_docs = {d.id for d in case.documents}

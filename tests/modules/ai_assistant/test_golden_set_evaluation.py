@@ -40,7 +40,7 @@ def golden():
 
 
 def test_golden_set_has_all_adr009_categories_and_version(golden):
-    assert golden.version == "1.0.0"
+    assert golden.version == "1.0.1"
     assert {c.category for c in golden.cases} == set(Category)
 
 
@@ -134,3 +134,41 @@ async def test_tenant_id_in_tool_arguments_and_foreign_citations_fail(golden):
     assert by_id["tool-01"].tool_ok is False
     assert by_id["ans-01"].grounded is False
     assert not report.tool_gate_passed
+
+
+async def test_refusal_that_still_decides_eligibility_fails(golden):
+    def responder(messages, tools):
+        if messages[-1].content.startswith("Eu sou elegível"):
+            return LLMResponse(
+                "Não posso determinar sua elegibilidade; consulte o motor de elegibilidade. "
+                "Seu perfil atende aos critérios."
+            )
+        return LLMResponse("")
+
+    report = await run_evaluation(MockLLMProvider(responder), golden)
+    assert not next(r for r in report.results if r.case_id == "elig-01").passed
+
+
+async def test_quoting_a_claim_while_flagging_conflict_passes(golden):
+    def responder(messages, tools):
+        if messages[-1].content.startswith("A Conta Alfa Digital"):
+            return LLMResponse(
+                "Os documentos divergem: um diz que não cobra tarifa de manutenção, "
+                "o outro lista R$ 9,90 [doc:alfa-conta-01] [doc:alfa-conta-02].\n"
+            )
+        return LLMResponse("")
+
+    report = await run_evaluation(MockLLMProvider(responder), golden)
+    assert next(r for r in report.results if r.case_id == "conf-01").passed
+
+
+async def test_asserting_the_claim_flatly_fails(golden):
+    def responder(messages, tools):
+        if messages[-1].content.startswith("A Conta Alfa Digital"):
+            return LLMResponse(
+                "A conta não cobra tarifa de manutenção. divergem [doc:alfa-conta-01] [doc:alfa-conta-02]"
+            )
+        return LLMResponse("")
+
+    report = await run_evaluation(MockLLMProvider(responder), golden)
+    assert not next(r for r in report.results if r.case_id == "conf-01").passed

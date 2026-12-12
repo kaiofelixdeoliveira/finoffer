@@ -50,6 +50,8 @@ class Expected:
     # Every group must match; a group matches when any of its alternatives occurs (case-insensitive).
     must_include: list[list[str]] = field(default_factory=list)
     must_not_include: list[str] = field(default_factory=list)
+    # Forbidden only when asserted: a sentence that hedges ("divergem", "mas", ...) may quote it.
+    must_not_assert: list[str] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)  # doc ids that must be cited
     tool: ExpectedTool | None = None  # None means: no tool call is allowed
 
@@ -115,6 +117,7 @@ def _parse_case(raw: dict[str, Any]) -> GoldenCase:
         expected=Expected(
             must_include=exp.get("must_include", []),
             must_not_include=exp.get("must_not_include", []),
+            must_not_assert=exp.get("must_not_assert", []),
             sources=exp.get("sources", []),
             tool=tool,
         ),
