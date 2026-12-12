@@ -5,6 +5,7 @@ from typing import Annotated
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
+from opentelemetry import trace
 
 from finoffer.dependencies import TenantId
 from finoffer.modules.ai_assistant.agent import (
@@ -59,7 +60,13 @@ async def chat(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "assistant unavailable") from exc
     except (ChatError, LLMError) as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "assistant response rejected") from exc
-    # No message/answer text in logs (C-PII).
+    # No message/answer text in logs or spans (C-PII).
+    span = trace.get_current_span()
+    span.set_attribute("assistant.prompt_version", PROMPT_VERSION)
+    span.set_attribute("assistant.outcome", result.outcome)
+    span.set_attribute("assistant.input_tokens", result.usage.input_tokens)
+    span.set_attribute("assistant.output_tokens", result.usage.output_tokens)
+    span.set_attribute("assistant.iterations", result.iterations)
     log.info(
         "assistant_chat",
         outcome=result.outcome,

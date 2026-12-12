@@ -35,7 +35,7 @@ REFUSAL_ANSWER = (
 )
 
 _DECISION_PATTERNS = re.compile(
-    r"(\b(sou|estou|serei|fui)\s+(eleg[ií]vel|aprovad[oa])\b|\bposso\s+(ser|ter)\b|"
+    r"(\b(sou|estou|serei|fui)\s+(eleg[ií]vel|aprovad[oa])\b|\bposso\s+(ser\s+(aprovad|eleg)|ter\s+(um\s+)?(limite|cr[eé]dito))|"
     r"\b(minha|meu)\s+(elegibilidade|limite|aprova[cç][aã]o)\b|"
     r"\b(aprov(a|e|ar)|calcul(a|e|ar)|simul(a|e|ar))\b|quanto vou pagar|qual (a )?parcela|"
     r"\bqual\s+limite\b|\bam i (eligible|approved)\b|\b(approve|calculate)\b)",
@@ -206,6 +206,8 @@ class LangGraphChatOrchestrator:
         resp = await complete_with_retry(
             self._provider, s["messages"], self._tools.definitions() or None
         )
+        if resp.finish_reason in ("length", "error"):
+            raise ChatError(f"model completion unsuccessful: {resp.finish_reason}")
         update: _State = {
             "input_tokens": s["input_tokens"] + resp.usage.input_tokens,
             "output_tokens": s["output_tokens"] + resp.usage.output_tokens,

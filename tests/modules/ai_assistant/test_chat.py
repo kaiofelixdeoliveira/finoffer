@@ -279,3 +279,10 @@ async def test_history_is_data_and_tools_used_recorded() -> None:
     assert res.tools_used == ["get_offer"]
     assert not [m for m in mock.calls[0] if m.role == "assistant"]
     assert any("<historico" in m.content for m in mock.calls[0])
+
+
+@pytest.mark.parametrize("reason", ["length", "error"])
+async def test_unsuccessful_finish_reason_rejected(reason: str) -> None:
+    mock = MockLLMProvider(lambda m, t: LLMResponse("parcial", finish_reason=reason))  # type: ignore[arg-type]
+    with pytest.raises(ChatError):
+        await orch(mock).run(A, "anuidade", [])
