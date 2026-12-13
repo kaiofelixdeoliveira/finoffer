@@ -24,7 +24,7 @@ Restrições: PostgreSQL é o banco principal (ADR-002); isolamento por tenant e
 
 ## Decisão proposta
 
-Opção **A: pgvector**, com coluna `tenant_id` obrigatória e índice filtrado por tenant. Opção C como baseline de comparação no golden set (AIA-02) antes de aceitar A.
+Opção **A: pgvector**, com coluna `tenant_id` obrigatória e índice filtrado por tenant. A comparação com a opção C (full-text) não é pré-requisito desta decisão; fica como tarefa de avaliação da AIA-04, e o resultado pode revisar este ADR por nova revisão.
 
 **Pendente, fora deste rascunho:** o modelo de embeddings. Ele usa provider, e por ADR-009 não há provider concreto até o ADR de seleção (ADR-013) ser aceito com evidência. Até lá, o RAG roda com embeddings mock determinísticos.
 
