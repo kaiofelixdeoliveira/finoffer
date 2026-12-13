@@ -8,9 +8,27 @@ price table because the model is chosen by ADR-009 and prices change.
 
 import uuid
 from dataclasses import dataclass
+from typing import Final
 
 from finoffer.shared import metrics
 from finoffer.shared.metrics import tenant_attributes
+
+OTHER: Final = "other"
+
+# Bounded label values. Anything outside these sets is recorded as ``other`` so a caller can
+# never turn request data or exception text into a metric label (C-PII, cardinality).
+LLM_OUTCOMES: Final = frozenset({"ok", "rate_limited", "unavailable", "error"})
+SESSION_OUTCOMES: Final = frozenset({"answered", "refused", "insufficient_evidence", "failed"})
+MODELS: set[str] = set()
+
+
+def register_model(name: str) -> None:
+    """Allow ``name`` as a ``model`` label. Called once per model at startup, from config."""
+    MODELS.add(name)
+
+
+def _bounded(value: str, allowed: "frozenset[str] | set[str]") -> str:
+    return value if value in allowed else OTHER
 
 
 @dataclass(frozen=True)
@@ -38,8 +56,8 @@ def record_llm_call(
 ) -> float:
     """Record one provider call; return its estimated cost (0.0 without pricing)."""
     m = metrics.app_metrics
-    base = {**tenant_attributes(tenant_id), "model": model}
-    m.assistant_llm_calls.add(1, {**base, "outcome": outcome})
+    base = {**tenant_attributes(tenant_id), "model": _bounded(model, MODELS)}
+    m.assistant_llm_calls.add(1, {**base, "outcome": _bounded(outcome, LLM_OUTCOMES)})
     m.assistant_llm_duration.record(duration_seconds, base)
     if input_tokens:
         m.assistant_llm_tokens.add(input_tokens, {**base, "direction": "input"})
@@ -53,5 +71,5 @@ def record_llm_call(
 
 def record_session(tenant_id: uuid.UUID | str, *, outcome: str) -> None:
     metrics.app_metrics.assistant_sessions.add(
-        1, {**tenant_attributes(tenant_id), "outcome": outcome}
+        1, {**tenant_attributes(tenant_id), "outcome": _bounded(outcome, SESSION_OUTCOMES)}
     )

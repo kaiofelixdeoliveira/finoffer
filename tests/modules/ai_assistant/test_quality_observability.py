@@ -9,7 +9,9 @@ import pytest
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
+from finoffer.modules.ai_assistant import observability
 from finoffer.modules.ai_assistant.observability import (
+    OTHER,
     TokenPricing,
     record_llm_call,
     record_session,
@@ -110,6 +112,36 @@ def test_labels_hold_no_personal_data(reader: InMemoryMetricReader) -> None:
     keys = {k for series in p.values() for attrs, _ in series for k in attrs}
     assert keys <= {"tenant_id", "model", "outcome", "direction"}
     assert str(TENANT_B) not in json.dumps(p, default=str)
+
+
+@pytest.fixture
+def known_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(observability, "MODELS", {"m"})
+
+
+def test_unknown_model_and_outcome_become_other(
+    reader: InMemoryMetricReader, known_model: None
+) -> None:
+    record_llm_call(
+        TENANT_A,
+        model="user's prompt text",
+        outcome="ValueError: 123-45-6789",
+        duration_seconds=0.1,
+    )
+    record_session(TENANT_A, outcome="Maria Silva")
+    p = _points(reader)
+    assert _total(p, "finoffer.assistant.llm.calls", model=OTHER, outcome=OTHER) == 1
+    assert _total(p, "finoffer.assistant.sessions", outcome=OTHER) == 1
+    blob = json.dumps(p, default=str)
+    assert "prompt text" not in blob and "123-45-6789" not in blob and "Maria" not in blob
+
+
+def test_known_values_pass_through(reader: InMemoryMetricReader, known_model: None) -> None:
+    record_llm_call(TENANT_A, model="m", outcome="rate_limited", duration_seconds=0.1)
+    record_session(TENANT_A, outcome="refused")
+    p = _points(reader)
+    assert _total(p, "finoffer.assistant.llm.calls", model="m", outcome="rate_limited") == 1
+    assert _total(p, "finoffer.assistant.sessions", outcome="refused") == 1
 
 
 def test_metrics_are_noop_without_a_real_provider() -> None:
