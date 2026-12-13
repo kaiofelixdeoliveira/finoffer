@@ -8,7 +8,7 @@ recording a metric costs nothing and needs no collector.
 HTTP rate, errors and latency come from the FastAPI instrumentation, and the DB pool
 connection count from the SQLAlchemy instrumentation; neither is redefined here.
 
-Labels carry only low-cardinality identifiers: ``outcome`` and ``tenant_id``. Never personal
+Labels carry only low-cardinality identifiers: ``outcome``, ``tenant_id``, ``direction`` and ``model``. Never personal
 data.
 """
 
@@ -59,6 +59,33 @@ class AppMetrics:
             "finoffer.offers.served",
             unit="{offer}",
             description="Offers returned, summed across recommendation responses",
+        )
+
+        # AI assistant (R7 / AIA-07): per-tenant usage, latency and cost, never content
+        self.assistant_llm_calls = meter.create_counter(
+            "finoffer.assistant.llm.calls",
+            unit="{call}",
+            description="LLM provider calls made by the assistant, by outcome",
+        )
+        self.assistant_llm_tokens = meter.create_counter(
+            "finoffer.assistant.llm.tokens",
+            unit="{token}",
+            description="Tokens used by assistant LLM calls, by direction (input/output)",
+        )
+        self.assistant_llm_duration = meter.create_histogram(
+            "finoffer.assistant.llm.duration",
+            unit="s",
+            description="Latency of assistant LLM provider calls",
+        )
+        self.assistant_cost = meter.create_counter(
+            "finoffer.assistant.cost",
+            unit="USD",
+            description="Estimated LLM cost of assistant sessions",
+        )
+        self.assistant_sessions = meter.create_counter(
+            "finoffer.assistant.sessions",
+            unit="{session}",
+            description="Assistant chat sessions completed, by outcome",
         )
 
         # Operational: worker
