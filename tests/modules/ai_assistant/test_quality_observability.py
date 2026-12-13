@@ -136,6 +136,15 @@ def test_unknown_model_and_outcome_become_other(
     assert "prompt text" not in blob and "123-45-6789" not in blob and "Maria" not in blob
 
 
+def test_configured_model_passes_through_without_registration(
+    reader: InMemoryMetricReader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(observability, "MODELS", set())
+    monkeypatch.setattr(observability.settings, "llm_model", "configured-model")
+    record_llm_call(TENANT_A, model="configured-model", outcome="ok", duration_seconds=0.1)
+    assert _total(_points(reader), "finoffer.assistant.llm.calls", model="configured-model") == 1
+
+
 def test_known_values_pass_through(reader: InMemoryMetricReader, known_model: None) -> None:
     record_llm_call(TENANT_A, model="m", outcome="rate_limited", duration_seconds=0.1)
     record_session(TENANT_A, outcome="refused")

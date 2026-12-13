@@ -10,6 +10,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Final
 
+from finoffer.config import settings
 from finoffer.shared import metrics
 from finoffer.shared.metrics import tenant_attributes
 
@@ -25,6 +26,11 @@ MODELS: set[str] = set()
 def register_model(name: str) -> None:
     """Allow ``name`` as a ``model`` label. Called once per model at startup, from config."""
     MODELS.add(name)
+
+
+def _allowed_models() -> set[str]:
+    """The configured model is always allowed, so the model dimension survives by default."""
+    return MODELS | {settings.llm_model}
 
 
 def _bounded(value: str, allowed: "frozenset[str] | set[str]") -> str:
@@ -56,7 +62,7 @@ def record_llm_call(
 ) -> float:
     """Record one provider call; return its estimated cost (0.0 without pricing)."""
     m = metrics.app_metrics
-    base = {**tenant_attributes(tenant_id), "model": _bounded(model, MODELS)}
+    base = {**tenant_attributes(tenant_id), "model": _bounded(model, _allowed_models())}
     m.assistant_llm_calls.add(1, {**base, "outcome": _bounded(outcome, LLM_OUTCOMES)})
     m.assistant_llm_duration.record(duration_seconds, base)
     if input_tokens:
