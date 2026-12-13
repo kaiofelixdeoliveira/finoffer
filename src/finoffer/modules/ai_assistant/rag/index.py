@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from finoffer.modules.ai_assistant.rag.embeddings import MockEmbedder, cosine
 
-MIN_SCORE = 0.2  # below this there is no usable evidence (the assistant must say so)
+MIN_SCORE = 0.3  # below this there is no usable evidence; lexical mock needs a higher bar than 0.2
 
 
 @dataclass(frozen=True)
