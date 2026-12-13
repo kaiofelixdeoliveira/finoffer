@@ -816,6 +816,7 @@ dependencies = [
     { name = "boto3" },
     { name = "fastapi" },
     { name = "httpx" },
+    { name = "langgraph" },
     { name = "opentelemetry-exporter-otlp-proto-grpc" },
     { name = "opentelemetry-instrumentation-fastapi" },
     { name = "opentelemetry-instrumentation-sqlalchemy" },
@@ -833,7 +834,6 @@ dependencies = [
 ai = [
     { name = "anthropic" },
     { name = "langchain-core" },
-    { name = "langgraph" },
     { name = "numpy" },
     { name = "scikit-learn" },
 ]
@@ -867,7 +867,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27" },
     { name = "langchain-core", marker = "extra == 'ai'", specifier = ">=0.3" },
-    { name = "langgraph", marker = "extra == 'ai'", specifier = ">=0.2" },
+    { name = "langgraph", specifier = ">=0.2" },
     { name = "moto", extras = ["sqs"], marker = "extra == 'dev'", specifier = ">=5.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.13" },
     { name = "numpy", marker = "extra == 'ai'", specifier = ">=1.26" },

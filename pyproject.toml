@@ -28,12 +28,13 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-grpc>=1.28",
     # Logging
     "structlog>=24.4",
+    # AI Assistant orchestration (ADR-014): imported by the API at startup
+    "langgraph>=0.2",
 ]
 
 [project.optional-dependencies]
 ai = [
     "anthropic>=0.40",
-    "langgraph>=0.2",
     "langchain-core>=0.3",
     "scikit-learn>=1.5",
     "numpy>=1.26",
