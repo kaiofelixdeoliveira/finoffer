@@ -1,7 +1,8 @@
 # ADR-016 — Catálogo de tools do Assistente de IA (somente leitura)
 
-**Status:** Proposto  
-**Data:** 2026-12-13
+**Status:** Aceito  
+**Data:** 2026-12-13  
+**Aprovação:** 2026-12-14, pelo dono do projeto (pedido explícito para aceitar)  
 
 ---
 
