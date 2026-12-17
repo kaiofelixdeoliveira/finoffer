@@ -20,7 +20,8 @@ O AIA-05 (FR-14) exige que o assistente use ferramentas controladas. As tools ch
 3. **`tenant_id` nunca vem do modelo.** Ele é injetado pelo runtime a partir de `get_tenant_id()`. Argumentos com `tenant_id` são rejeitados pelo schema.
 4. **Schemas estritos** (`additionalProperties: false`), com UUIDs obrigatórios. Respostas sem PII além do necessário para a pergunta (sem CPF, renda ou score bruto).
 5. **Limite de iterações e de chamadas.** O loop do ADR-015 tem no máximo 4 iterações, e o total de tool calls por pergunta é limitado a 4, contando as chamadas dentro de uma mesma resposta do modelo. Uma resposta que peça mais chamadas que o orçamento restante é rejeitada, e a pergunta recebe a limitação `no_evidence`.
-6. **Motivo de recusa de elegibilidade não expõe dados do cliente.** `check_eligibility` devolve ao modelo apenas o resultado (aprovado ou recusado) e os códigos de critério reprovado. Os campos `detail` do motor (que contêm renda e score reais) não são repassados ao modelo nem persistidos em logs.
+6. **Nenhuma tool expõe dados do cliente do motor.** Os campos `detail` do motor de elegibilidade (que contêm renda e score reais) são removidos em toda resposta de tool, inclusive em `check_eligibility` e em `list_offers`. Ao modelo chegam só o resultado (aprovado ou recusado), os códigos de critério reprovado e os dados públicos da oferta (nome, produto e categoria). Esses dados também não são persistidos em logs.
+7. **Quantidade de ofertas enviada ao modelo é limitada a 5.** `list_offers` devolve no máximo 5 ofertas, já ordenadas pelo motor de recomendação. Ofertas excedentes são descartadas antes de chegar ao modelo, e a resposta indica o total existente só como contagem.
 
 ## Consequências
 
