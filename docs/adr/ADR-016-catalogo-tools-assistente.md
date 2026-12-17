@@ -19,7 +19,8 @@ O AIA-05 (FR-14) exige que o assistente use ferramentas controladas. As tools ch
    - `get_application_status(application_id)` → `application_workflow.service.get_application`, devolvendo só o status.
 3. **`tenant_id` nunca vem do modelo.** Ele é injetado pelo runtime a partir de `get_tenant_id()`. Argumentos com `tenant_id` são rejeitados pelo schema.
 4. **Schemas estritos** (`additionalProperties: false`), com UUIDs obrigatórios. Respostas sem PII além do necessário para a pergunta (sem CPF, renda ou score bruto).
-5. **Limite de iterações** no loop do ADR-015 (sugestão: 4 chamadas por pergunta).
+5. **Limite de iterações e de chamadas.** O loop do ADR-015 tem no máximo 4 iterações, e o total de tool calls por pergunta é limitado a 4, contando as chamadas dentro de uma mesma resposta do modelo. Uma resposta que peça mais chamadas que o orçamento restante é rejeitada, e a pergunta recebe a limitação `no_evidence`.
+6. **Motivo de recusa de elegibilidade não expõe dados do cliente.** `check_eligibility` devolve ao modelo apenas o resultado (aprovado ou recusado) e os códigos de critério reprovado. Os campos `detail` do motor (que contêm renda e score reais) não são repassados ao modelo nem persistidos em logs.
 
 ## Consequências
 
@@ -28,5 +29,5 @@ O AIA-05 (FR-14) exige que o assistente use ferramentas controladas. As tools ch
 
 ## Perguntas em aberto
 
-1. `check_eligibility` deve devolver o motivo de recusa ou só o resultado? Sugiro devolver o motivo já produzido pelo motor, sem reinterpretação.
+1. `check_eligibility` devolve só resultado e códigos de critério (ver ponto 6). Resolvida na aceitação.
 2. A lista de ofertas deve ser limitada em quantidade para o contexto do LLM? Sugiro top 5.
