@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -131,3 +132,6 @@ async def run_tool(
         return await handler(args, tenant_id, db)
     except ToolError as exc:
         return {"error": str(exc)}
+    except HTTPException:
+        # Services answer 404 for ids outside the tenant; the model gets a generic error only.
+        return {"error": "not found"}

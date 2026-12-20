@@ -123,3 +123,14 @@ async def test_budget_limits_total_calls_per_question(stub: list[uuid.UUID]) -> 
     ]
     assert sum("error" not in r for r in results) == MAX_CALLS
     assert results[-1] == {"error": "tool call budget exceeded"}
+
+
+async def test_service_404_becomes_a_generic_tool_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi import HTTPException
+
+    async def missing(customer_id: uuid.UUID, tenant_id: uuid.UUID, db: object) -> Any:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    monkeypatch.setattr(catalog, "get_offers", missing)
+    out = await _run("list_offers", {"customer_id": str(CUSTOMER)})
+    assert out == {"error": "not found"}
