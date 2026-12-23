@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from finoffer.dependencies import TenantId
+from finoffer.dependencies import DbSession, TenantId
 from finoffer.modules.ai_assistant.providers.base import LLMProvider
 from finoffer.modules.ai_assistant.providers.mock import MockLLMProvider
 from finoffer.modules.ai_assistant.rag.index import DocumentIndex
@@ -31,7 +31,8 @@ async def chat(
     tenant_id: TenantId,
     index: Annotated[DocumentIndex, Depends(get_index)],
     provider: Annotated[LLMProvider, Depends(get_provider)],
+    db: DbSession,
 ) -> ChatResponse:
     return await answer(
-        provider, index, tenant_id, body.message, body.session_id, current_request_id() or ""
+        provider, index, tenant_id, body.message, body.session_id, current_request_id() or "", db
     )
