@@ -1,12 +1,20 @@
 """Chat use case (RFC-006 / AIA-06). Deterministic guards run before any LLM call."""
 
+import json
 import re
 import uuid
 
-from finoffer.modules.ai_assistant.providers.base import LLMProvider, Message
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finoffer.modules.ai_assistant.providers.base import (
+    LLMProvider,
+    Message,
+    ToolDefinition,
+)
 from finoffer.modules.ai_assistant.providers.retry import complete_with_retry
 from finoffer.modules.ai_assistant.rag.index import DocumentIndex, Hit, has_evidence
 from finoffer.modules.ai_assistant.schemas import ChatResponse, Citation, Limitation
+from finoffer.modules.ai_assistant.tools.catalog import CATALOG, ToolBudget, run_tool
 
 SYSTEM_PROMPT = (
     "Você explica produtos usando apenas os trechos fornecidos. "
@@ -28,6 +36,19 @@ REFUSALS: dict[str, str] = {
     ),
 }
 NO_EVIDENCE = "Não tenho informação suficiente na documentação do seu tenant para responder."
+TOOL_LIMIT_REACHED = "Não consegui concluir a consulta dentro do limite de chamadas de ferramentas."
+# ADR-015 open question 2 proposed 4 iterations per question; the tool budget is ADR-016 point 5.
+MAX_LOOP_STEPS = 4
+
+
+def tool_definitions() -> list[ToolDefinition]:
+    """Tool schemas offered to the model. tenant_id is never part of them (ADR-016)."""
+    return [
+        ToolDefinition(
+            name=name, description=model.__doc__ or name, parameters=model.model_json_schema()
+        )
+        for name, (model, _) in CATALOG.items()
+    ]
 
 
 def classify(message: str) -> Limitation | None:
@@ -47,6 +68,30 @@ def _grounded_prompt(message: str, hits: list[Hit]) -> list[Message]:
     ]
 
 
+async def _run_tool_loop(
+    provider: LLMProvider,
+    messages: list[Message],
+    tenant_id: uuid.UUID,
+    db: AsyncSession,
+) -> str | None:
+    """Manual loop over LLMProvider (ADR-015). Returns None when the step limit is reached."""
+    budget = ToolBudget()
+    tools = tool_definitions()
+    for _ in range(MAX_LOOP_STEPS):
+        resp = await complete_with_retry(provider, messages, tools)
+        if not resp.tool_calls:
+            return resp.content
+        messages.append(Message("assistant", resp.content, tool_calls=tuple(resp.tool_calls)))
+        for call in resp.tool_calls:
+            result = await run_tool(
+                call.name, call.arguments, tenant_id=tenant_id, db=db, budget=budget
+            )
+            messages.append(
+                Message("tool", json.dumps(result, ensure_ascii=False), tool_call_id=call.id)
+            )
+    return None
+
+
 async def answer(
     provider: LLMProvider,
     index: DocumentIndex,
@@ -54,6 +99,7 @@ async def answer(
     message: str,
     session_id: uuid.UUID | None,
     request_id: str,
+    db: AsyncSession,
 ) -> ChatResponse:
     sid = session_id or uuid.uuid4()
     refusal = classify(message)
@@ -76,10 +122,10 @@ async def answer(
             request_id=request_id,
         )
 
-    resp = await complete_with_retry(provider, _grounded_prompt(message, hits))
+    text = await _run_tool_loop(provider, _grounded_prompt(message, hits), tenant_id, db)
     return ChatResponse(
         session_id=sid,
-        answer=resp.content,
+        answer=TOOL_LIMIT_REACHED if text is None else text,
         citations=[Citation(document_id=h.document_id, chunk_no=h.chunk_no) for h in hits],
         limitations=[],
         request_id=request_id,
