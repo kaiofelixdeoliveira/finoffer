@@ -55,3 +55,11 @@ title = "Audit & Observability"
 description = "Trilha de auditoria do ciclo de vida da proposta (RFC-005) e métricas operacionais e de negócio por OpenTelemetry (RFC-003). Sem router de auditoria e sem infraestrutura AWS."
 covers = ["R8"]
 after = [{ epic = 6, needs = "transições de proposta a auditar (RFC-004, decisão 4)" }]
+
+[[epic]]
+id = 9
+slug = "epic-product-analytics"
+title = "Product Analytics"
+description = "Eventos de negócio versionados via Outbox, SQS e S3, consultáveis no Athena com isolamento por tenant (RFC-003, objetivos 2 a 5). Sem recurso AWS criado sem aprovação."
+covers = ["R9"]
+after = [{ epic = 5, needs = "eventos de impressão e clique (formato RFC-003)" }, { epic = 7, needs = "métricas e OpenTelemetry já entregues" }]
