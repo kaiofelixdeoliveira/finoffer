@@ -33,7 +33,6 @@ dependencies = [
 [project.optional-dependencies]
 ai = [
     "anthropic>=0.40",
-    "langgraph>=0.2",
     "langchain-core>=0.3",
     "scikit-learn>=1.5",
     "numpy>=1.26",
