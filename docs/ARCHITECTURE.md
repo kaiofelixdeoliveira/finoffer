@@ -1,8 +1,8 @@
 # ARCHITECTURE — FinOffer
 
 **Status:** Draft  
-**Versão:** 0.1  
-**Data:** 2026-11-30
+**Versão:** 0.2  
+**Data:** 2026-12-28
 
 ---
 
@@ -24,7 +24,7 @@ A extração de módulos para serviços independentes ocorrerá apenas quando ho
 - Limites de domínio evidentes
 - Requisitos de confiabilidade específicos
 
-**RFC em aberto:** [RFC-001](rfc/RFC-001-extracao-microsservicos.md)
+**RFC:** [RFC-001](rfc/RFC-001-extracao-microsservicos.md) (aprovada)
 
 ---
 
@@ -80,7 +80,7 @@ A extração de módulos para serviços independentes ocorrerá apenas quando ho
 ### Recommendation
 - Seleciona e ordena ofertas para um cliente
 - Orquestra: Catalog → Eligibility → Ranking
-- Estratégia inicial: popularidade ou conteúdo
+- Ranking determinístico por score de crédito e renda sobre as ofertas elegíveis (`ranker.py`, sem LLM)
 - **Dependências:** Customer, Product Catalog, Eligibility
 
 ### Offer Management
@@ -96,10 +96,11 @@ A extração de módulos para serviços independentes ocorrerá apenas quando ho
 
 ### AI Assistant
 - Assistente de linguagem natural sobre produtos financeiros
-- Implementado com LangGraph
-- Capacidades: RAG sobre documentação, tools controladas
+- Orquestração por loop manual sobre `LLMProvider`, sem LangGraph (ADR-015)
+- Capacidades: RAG sobre documentação e tools somente leitura (ADR-016)
+- RAG usa índice em memória no MVP; pgvector ainda pendente (ADR-014)
 - **Não toma decisões financeiras finais**
-- **Dependências:** Product Catalog, Eligibility (resultado já calculado)
+- **Dependências:** Recommendation, Eligibility e Application Workflow, apenas para leitura
 
 ### Audit
 - Registra eventos de auditoria do sistema
@@ -177,8 +178,8 @@ Worker Assíncrono
 | SQLAlchemy + Alembic | ORM e migrações |
 | PostgreSQL 16 | Banco de dados principal |
 | Redis / Valkey | Cache (quando necessário) |
-| LangGraph | Orquestração do assistente de IA |
-| scikit-learn | Modelos de ranking/recomendação |
+| Loop manual sobre `LLMProvider` | Orquestração do assistente de IA (ADR-015) |
+| scikit-learn | Previsto para modelos de ranking; sem uso no código atual |
 | Pytest | Testes automatizados |
 | Pydantic v2 | Validação e schemas |
 | OpenTelemetry | Instrumentação de observabilidade |
@@ -215,7 +216,7 @@ GitHub Actions
   │
   ├── CI: lint, type check, testes
   │
-  └── CD (branch main):
+  └── CD (workflow de release, ADR-011):
         │
         ├── OIDC → AWS
         ├── Build Docker image
@@ -259,20 +260,19 @@ Todas as tabelas incluem coluna `tenant_id`. O tenant é derivado do contexto au
 Cliente
   │
   ▼
-AI Assistant (LangGraph)
+AI Assistant (loop manual, ADR-015)
   │
   ├── RAG ──► S3 (documentação sintética)
-  │       └──► Embeddings / Vector Index
+  │       └──► Índice em memória (MVP); pgvector pendente (ADR-014)
   │
-  └── Tools ──► Product Catalog (consulta)
-            └──► Eligibility (resultado já calculado)
+  └── Tools (somente leitura) ──► Recommendation, Eligibility, Application Workflow
 ```
 
 ### Provider de LLM
 
 Integração via **adapter**, isolando o domínio do provedor. Permite substituir o modelo sem acoplamento.
 
-**RFC em aberto:** [RFC-002](rfc/RFC-002-provider-llm-adapter.md)
+**RFC:** [RFC-002](rfc/RFC-002-provider-llm-adapter.md)
 
 ### Métricas de Qualidade do Assistente
 
@@ -316,10 +316,23 @@ Integração via **adapter**, isolando o domínio do provedor. Permite substitui
 | [ADR-005](adr/ADR-005-aws-ecs-fargate.md) | AWS ECS Fargate como plataforma | Aceito |
 | [ADR-006](adr/ADR-006-github-actions-oidc.md) | GitHub Actions + OIDC para CI/CD | Aceito |
 | [ADR-007](adr/ADR-007-outbox-pattern.md) | Outbox Pattern para eventos | Aceito |
+| [ADR-008](adr/ADR-008-politica-extracao-modulos.md) | Política de extração de módulos | Aceito |
+| [ADR-009](adr/ADR-009-adapter-llm-provider.md) | Adapter de LLM e seleção de modelo | Aceito |
+| [ADR-010](adr/ADR-010-autenticacao-mvp.md) | Estratégia de autenticação para o MVP | Aceito |
+| [ADR-011](adr/ADR-011-branch-strategy-ci-ai-review.md) | Estratégia de branches, CI e revisão por IA | Aceito |
+| [ADR-012](adr/ADR-012-correlacao-de-requisicao.md) | Correlação de requisição (request_id) | Aceito |
+| [ADR-013](adr/ADR-013-selecao-modelo-assistente-ia.md) | Seleção de modelo do assistente | Aceito, condicionado ao golden set |
+| [ADR-014](adr/ADR-014-vector-store-embeddings-rag.md) | Vector store e embeddings para RAG | Aceito |
+| [ADR-015](adr/ADR-015-orquestracao-agente-assistente.md) | Orquestração do agente (loop manual) | Aceito |
+| [ADR-016](adr/ADR-016-catalogo-tools-assistente.md) | Catálogo de tools do assistente | Aceito |
 
-## 12. RFCs em Aberto
+## 12. RFCs
 
 | RFC | Assunto | Status |
 |---|---|---|
-| [RFC-001](rfc/RFC-001-extracao-microsservicos.md) | Critérios de extração para microsserviços | Em revisão |
-| [RFC-002](rfc/RFC-002-provider-llm-adapter.md) | Provider de LLM e estratégia de adapter | Em revisão |
+| [RFC-001](rfc/RFC-001-extracao-microsservicos.md) | Critérios de extração para microsserviços | Aprovada |
+| [RFC-002](rfc/RFC-002-provider-llm-adapter.md) | Provider de LLM e estratégia de adapter | Aprovada |
+| [RFC-003](rfc/RFC-003-observabilidade-e-analytics-produto.md) | Observabilidade e analytics de produto | Aceito |
+| [RFC-004](rfc/RFC-004-contrato-application-workflow.md) | Contrato do Application Workflow | Aceito |
+| [RFC-005](rfc/RFC-005-eventos-de-auditoria.md) | Eventos de auditoria | Aceito |
+| [RFC-006](rfc/RFC-006-contrato-chat-assistente.md) | Contrato do chat do assistente | Aceita |
