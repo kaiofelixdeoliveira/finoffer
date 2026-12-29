@@ -31,6 +31,7 @@ Um laboratório funcional de engenharia distribuída e IA: fluxo completo desde 
 - R6 (FR-09, FR-10, FR-11): Solicitação e processamento assíncrono de propostas via Outbox+SQS
 - R7 (FR-13, FR-14, FR-16): Assistente de IA com RAG e ferramentas controladas — sem decisões financeiras
 - R8 (FR-12, FR-18): Eventos de auditoria e métricas operacionais
+- R9 (RFC-003, objetivos 2 a 5): Pipeline de eventos de negócio para Product Analytics — Outbox, SQS, S3 e Athena com isolamento por tenant, sem recurso AWS sem aprovação
 
 ## Constraints
 
